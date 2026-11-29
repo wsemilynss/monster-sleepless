@@ -445,7 +445,7 @@ function standaloneCode(id){
   '})();',''
  ].join('\n')
 }
-function renderCodeView(){const t=$('#algoCode'),status=$('#codeStatus');t.value=editing?codes[selectedId]:standaloneCode(selectedId);status.classList.remove('error');status.textContent=editing?'编辑模式：这里显示算法主体，参数变化会实时写入；修改后点“运行代码”编译。':'阅读模式：完整可运行代码；参数栏改动会实时同步。复制后保存为 .js 或粘贴到控制台即可执行。'}
+function renderCodeView(){const t=$('#algoCode'),status=$('#codeStatus'),top=t.scrollTop;t.value=editing?codes[selectedId]:standaloneCode(selectedId);t.scrollTop=top;status.classList.remove('error');status.textContent=editing?'编辑模式：这里显示算法主体，参数变化会实时写入；修改后点“运行代码”编译。':'阅读模式：完整可运行代码；参数栏改动会实时同步。复制后保存为 .js 或粘贴到控制台即可执行。'}
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const reduced=()=>motionQuery.matches||document.body.classList.contains('reduce-motion');
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,params[selectedId]?.quality||1.5);api.w=Math.max(1,r.width);api.h=Math.max(1,r.height);canvas.width=Math.round(api.w*d);canvas.height=Math.round(api.h*d);ctx.setTransform(d,0,0,d,0,0);dirty=true}
