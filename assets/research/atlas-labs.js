@@ -337,7 +337,7 @@ function standalonePlayer(cfg){
  bar.appendChild(name);
  let playing=true,failed=false,raf=0,lastTime=0,ticks=0;
  shell.__stop=()=>{failed=true;cancelAnimationFrame(raf)};
- const button=(text,onClick)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='border:1px solid rgba(202,222,229,.3);background:#0d141d;color:#edf1ed;border-radius:999px;padding:4px 10px;font:11px ui-monospace,Consolas,monospace;cursor:pointer';b.addEventListener('click',onClick);bar.appendChild(b);return b};
+ const button=(text,onClick)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='border:1px solid rgba(202,222,229,.3);background:#0d141d;color:#edf1ed;border-radius:999px;padding:4px 10px;font:11px ui-monospace,Consolas,monospace;line-height:1.3;min-height:0;cursor:pointer';b.addEventListener('click',onClick);bar.appendChild(b);return b};
  const playButton=button('暂停',()=>{playing=!playing;playButton.textContent=playing?'暂停':'播放'});
  const soundButton=button('声音 OFF',()=>{soundOn=!soundOn;soundButton.textContent=soundOn?'声音 ON':'声音 OFF';if(cfg.setSound)cfg.setSound(soundOn);if(soundOn)U.tone(330,.12,.025)});
  (cfg.actions||[]).forEach(a=>button(a.label,()=>{if(cfg.action)cfg.action(api,U,a.id)}));
