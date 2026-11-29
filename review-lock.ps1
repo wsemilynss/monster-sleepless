@@ -2,7 +2,7 @@
 #   设置或更换查看密码：powershell -ExecutionPolicy Bypass -File review-lock.ps1 -SetPassword 新密码
 #   手动加密任务书：    powershell -ExecutionPolicy Bypass -File review-lock.ps1
 # 线上只发布 lane-brief.enc；明文 lane-brief.md 与本地密钥 review.key.json 都不进仓库（见 .gitignore）。
-# 算法与 review.html 中的 WebCrypto 对应：PBKDF2-SHA256 派生 64 字节 → 前 32 字节 AES-256-CBC，后 32 字节 HMAC-SHA256（先加密后校验）。
+# 算法与 review.html、life-research.html 中的 WebCrypto 对应：PBKDF2-SHA256 派生 64 字节 → 前 32 字节 AES-256-CBC，后 32 字节 HMAC-SHA256（先加密后校验）。
 # 密码不区分大小写：统一去掉首尾空格并转成大写后再派生。
 param([string]$SetPassword, [string]$Root)
 
@@ -35,7 +35,15 @@ function Set-ReviewPassword([string]$pw, [string]$root) {
   $t2 = [regex]::Replace($t, "const LOCK=\{[^\n]*\};", [System.Text.RegularExpressions.MatchEvaluator] { param($m) $line })
   if ($t2 -eq $t -and -not $t.Contains($line)) { throw 'review.html 中没有找到 const LOCK={...}; 这一行' }
   RL-WriteUtf8 $html $t2
-  Write-Host '已更新查看密码：review.key.json（本地，不提交）与 review.html 的校验值。' -ForegroundColor Green
+  $life = Join-Path $root 'life-research.html'
+  if (Test-Path -LiteralPath $life) {
+    $t = [IO.File]::ReadAllText($life, [Text.Encoding]::UTF8)
+    $line = "const CODE_LOCK={salt:'$($key.salt)',iter:$($script:RL_ITER),check:'$check',store:'mmLifeAccessKey'};"
+    $t2 = [regex]::Replace($t, "const CODE_LOCK=\{[^\n]*\};", [System.Text.RegularExpressions.MatchEvaluator] { param($m) $line })
+    if ($t2 -eq $t -and -not $t.Contains($line)) { throw 'life-research.html 中没有找到 const CODE_LOCK={...}; 这一行' }
+    RL-WriteUtf8 $life $t2
+  }
+  Write-Host '已更新查看密码：review.key.json（本地，不提交）、review.html 与 life-research.html 的校验值。' -ForegroundColor Green
   Protect-Brief $root -Force | Out-Null
 }
 
