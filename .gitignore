@@ -5,11 +5,17 @@ creatures/
 Thumbs.db
 .DS_Store
 *.log
+.vs/
+.vscode/
 
-# 本地临时文件（截图 / 测试草稿，不发布）
+# 本地临时目录（截图、测试草稿、浏览器运行数据，不发布）
+temp/
+
+# 本地临时文件
 _*.html
 _*.png
 _*.ps1
+*.temp
 
 # Reference 原始素材库（体积大，只在本地作素材源）
 Reference/
@@ -17,3 +23,8 @@ Reference/
 # 审阅台：明文任务书和本地密钥不入库；线上只发布加密的 lane-brief.enc
 lane-brief.md
 review.key.json
+
+# 如果项目中的所有 PDF 都只属于本地资料，保留下一行
+*.pdf
+# 本地研究素材
+/生命感研究/
