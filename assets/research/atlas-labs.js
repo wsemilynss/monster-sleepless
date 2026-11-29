@@ -309,12 +309,148 @@ const hasAudio=d=>d.draw.toString().includes('U.tone(');
 const inFilter=d=>filter==='all'||d.cat===filter||(filter==='cell'&&GROUPS.cell.includes(d.id))||(filter==='rhythm'&&GROUPS.rhythm.includes(d.id))||(filter==='audio'&&hasAudio(d));
 const params=Object.fromEntries(defs.map(d=>[d.id,{...Object.fromEntries(d.params.map(p=>[p.key,p.value])),...GLOBAL_DEFAULTS}]));
 const codes=Object.fromEntries(defs.map(d=>[d.id,d.draw.toString()]));
+/* 复制用独立运行环境：本函数不会被页面执行，只通过 toString() 写入代码区。
+   它把页面内部的 U 工具、参数作用域、画布、交互、声音与渲染循环一并打包，
+   让复制出去的代码不依赖本页任何变量即可运行。 */
+function standalonePlayer(cfg){
+ const TITLE=cfg.title||'生命感算法',ID=cfg.id,PARAMS=cfg.params||{},clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),TAU=Math.PI*2;
+ const params={};params[ID]=PARAMS;
+ const selectedId=ID;
+ let accentColor=cfg.accent||'#7bd9d0',soundOn=!!cfg.sound,audio=null;
+ const U={clamp,
+  bg(ctx,w,h,color='#05090e'){const p=params[selectedId]||{},after=clamp(p.afterimage||0,0,.95);ctx.fillStyle=after&&color[0]==='#'?U.rgba(color,1-after):color;ctx.fillRect(0,0,w,h);if((p.ambient??.6)>0){const g=ctx.createRadialGradient(w*.5,h*.45,0,w*.5,h*.45,Math.max(w,h)*.62);g.addColorStop(0,U.rgba(accentColor,.16*p.ambient));g.addColorStop(1,U.rgba(accentColor,0));ctx.fillStyle=g;ctx.fillRect(0,0,w,h)}if((p.grid??1)==0)return;const gap=p.gridSize||48;ctx.strokeStyle='rgba(151,195,194,.045)';ctx.lineWidth=1;for(let x=gap/2;x<w;x+=gap){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}for(let y=gap/2;y<h;y+=gap){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(w,y);ctx.stroke()}},
+  dot(ctx,x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r*(params[selectedId]?.pointScale||1),0,TAU);ctx.fill()},
+  line(ctx,points,color,width=1){if(!points.length)return;ctx.strokeStyle=color;ctx.lineWidth=width*(params[selectedId]?.lineScale||1);ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.stroke()},
+  blob(ctx,x,y,r,t,phase=0,lobes=3){const N=40,pts=[];for(let j=0;j<N;j++){const a=j/N*TAU,rr=r*(1+.07*Math.sin(lobes*a+t*.9+phase)+.035*Math.cos(2*a-t*.6));pts.push({x:x+Math.cos(a)*rr,y:y+Math.sin(a)*rr})}ctx.beginPath();pts.forEach((p,j)=>j?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath()},
+  noise(x){return Math.sin(x*1.73+Math.sin(x*.41)*2.1)*.56+Math.sin(x*3.17+1.4)*.28+Math.sin(x*7.13-.8)*.16},
+  rng(seed=1){let a=(seed+Math.round(params[selectedId]?.seed||0)*7919)>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}},
+  rgba(hex,a){const n=parseInt(hex.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`}
+ };
+ U.tone=(freq=220,duration=.16,gainValue=.035,type='sine',pan=0,attack=.015)=>{if(!soundOn)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!audio)audio=new AC();if(audio.state==='suspended')audio.resume();const t=audio.currentTime,o=audio.createOscillator(),g=audio.createGain();o.type=type;o.frequency.setValueAtTime(freq,t);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(gainValue,t+Math.max(.005,attack));g.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(g);if(audio.createStereoPanner){const p=audio.createStereoPanner();p.pan.value=clamp(pan,-1,1);g.connect(p);p.connect(audio.destination)}else g.connect(audio.destination);o.start(t);o.stop(t+duration+.02)}catch(e){}};
+ const shell=document.createElement('div');
+ shell.setAttribute('data-aliveness-player',TITLE);
+ shell.style.cssText='width:min(960px,calc(100% - 32px));margin:24px auto;border:1px solid rgba(202,222,229,.18);border-radius:14px;overflow:hidden;background:#0b1119;color:#edf1ed;font:12px/1.6 ui-monospace,Consolas,monospace';
+ const bar=document.createElement('div');
+ bar.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(202,222,229,.14)';
+ const name=document.createElement('strong');
+ name.textContent=TITLE;name.style.cssText='margin-right:auto;color:#b8e7cf;font-weight:500;letter-spacing:.04em';
+ bar.appendChild(name);
+ let playing=true,failed=false,raf=0,lastTime=0,ticks=0;
+ shell.__stop=()=>{failed=true;cancelAnimationFrame(raf)};
+ const button=(text,onClick)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.style.cssText='border:1px solid rgba(202,222,229,.3);background:#0d141d;color:#edf1ed;border-radius:999px;padding:4px 10px;font:11px ui-monospace,Consolas,monospace;cursor:pointer';b.addEventListener('click',onClick);bar.appendChild(b);return b};
+ const playButton=button('暂停',()=>{playing=!playing;playButton.textContent=playing?'暂停':'播放'});
+ const soundButton=button('声音 OFF',()=>{soundOn=!soundOn;soundButton.textContent=soundOn?'声音 ON':'声音 OFF';if(cfg.setSound)cfg.setSound(soundOn);if(soundOn)U.tone(330,.12,.025)});
+ (cfg.actions||[]).forEach(a=>button(a.label,()=>{if(cfg.action)cfg.action(api,U,a.id)}));
+ shell.appendChild(bar);
+ const stage=document.createElement('div');
+ stage.style.cssText='position:relative;background:#05090e';
+ const canvas=document.createElement('canvas');
+ canvas.style.cssText='display:block;width:100%;height:min(66vh,540px);touch-action:none;cursor:crosshair';
+ stage.appendChild(canvas);shell.appendChild(stage);
+ const status=document.createElement('div');
+ status.style.cssText='min-height:20px;padding:8px 12px;border-top:1px solid rgba(202,222,229,.14);font-size:11px;color:#a1acb5';
+ status.textContent='参数在 PARAMS 中修改；移动指针或触摸可交互。';
+ shell.appendChild(status);
+ document.body.appendChild(shell);
+ const ctx=canvas.getContext('2d');
+ const api={canvas,ctx,w:1,h:1,time:0,dt:0,params:PARAMS,state:{},stats:{},status:'',input:{x:0,y:0,active:false,down:false,justPressed:false,justReleased:false}};
+ function resize(){
+  const r=canvas.getBoundingClientRect(),dpr=Math.min(window.devicePixelRatio||1,PARAMS.quality||1.5);
+  api.w=Math.max(1,r.width);api.h=Math.max(1,r.height);
+  canvas.width=Math.round(api.w*dpr);canvas.height=Math.round(api.h*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0)
+ }
+ resize();
+ if(cfg.reset)cfg.reset(api,U);
+ let resizeTimer=0;
+ window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{resize();if(cfg.reset)cfg.reset(api,U)},180)});
+ const pointer=e=>{const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*api.w,y:(e.clientY-r.top)/r.height*api.h}};
+ canvas.addEventListener('pointermove',e=>{Object.assign(api.input,pointer(e));api.input.active=true});
+ canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);Object.assign(api.input,pointer(e),{active:true,down:true,justPressed:true,justReleased:false})});
+ const release=e=>{Object.assign(api.input,pointer(e),{down:false,justReleased:true})};
+ canvas.addEventListener('pointerup',release);
+ canvas.addEventListener('pointercancel',release);
+ canvas.addEventListener('pointerleave',()=>{if(!api.input.down)api.input.active=false});
+ canvas.addEventListener('keydown',e=>{if(![' ','Enter'].includes(e.key))return;e.preventDefault();Object.assign(api.input,{x:api.w*.62,y:api.h*.45,active:true,down:true,justPressed:true});setTimeout(()=>{api.input.down=false;api.input.justReleased=true},100)});
+ const PALETTES={jade:'#7bd9d0',amber:'#e8c68c',rose:'#ec9f99',violet:'#9a8ad4',moss:'#b6e3bd',ink:'#cfd8d4'};
+ let grainPattern=null;
+ function finish(){
+  const persistent=!String(cfg.code||'').includes('U.bg('),glow=(PARAMS.glow??0)*(persistent?.3:1),vignette=(PARAMS.vignette??0)*(persistent?.3:1),grain=persistent?0:PARAMS.grain??0,tint=PALETTES[PARAMS.palette];
+  if(!glow&&!vignette&&!grain&&!(tint&&PARAMS.tint>0))return;
+  const W=canvas.width,H=canvas.height,d=W/api.w;
+  ctx.save();ctx.setTransform(1,0,0,1,0,0);
+  if(glow>0){ctx.globalCompositeOperation='lighter';ctx.globalAlpha=clamp(glow,0,1);ctx.filter=`blur(${Math.max(1,(PARAMS.bloom??7)*d)}px)`;ctx.drawImage(canvas,0,0);ctx.filter='none'}
+  if(tint&&PARAMS.tint>0){ctx.globalCompositeOperation='color';ctx.globalAlpha=clamp(PARAMS.tint,0,1);ctx.fillStyle=tint;ctx.fillRect(0,0,W,H)}
+  ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;
+  if(vignette>0){const g=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.72);g.addColorStop(0,'rgba(2,5,8,0)');g.addColorStop(1,`rgba(2,5,8,${clamp(vignette,0,1)*.78})`);ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+  if(grain>0){
+   if(!grainPattern){const n=document.createElement('canvas');n.width=n.height=128;const nc=n.getContext('2d'),im=nc.createImageData(128,128);for(let q=0;q<im.data.length;q+=4){const v=Math.random()*255;im.data[q]=im.data[q+1]=im.data[q+2]=v;im.data[q+3]=255}nc.putImageData(im,0,0);grainPattern=ctx.createPattern(n,'repeat')}
+   ctx.globalCompositeOperation='overlay';ctx.globalAlpha=clamp(grain,0,.4);ctx.translate(Math.floor(Math.random()*128),Math.floor(Math.random()*128));ctx.fillStyle=grainPattern;ctx.fillRect(-128,-128,W+256,H+256)
+  }
+  ctx.restore()
+ }
+ function frame(now){
+  if(failed)return;
+  raf=requestAnimationFrame(frame);
+  const raw=lastTime?Math.min(.04,(now-lastTime)/1000):1/60;lastTime=now;
+  const dt=playing?raw*(PARAMS.timeScale||1):0;
+  api.dt=dt;api.time+=dt;api.params=PARAMS;api.stats={};api.status='';
+  ctx.filter=`brightness(${PARAMS.exposure??1}) contrast(${PARAMS.contrast??1}) saturate(${PARAMS.saturation??1}) hue-rotate(${PARAMS.hue??0}deg)`;
+  try{cfg.draw(api,U)}catch(err){failed=true;cancelAnimationFrame(raf);ctx.filter='none';status.style.color='#ec9f99';status.textContent='运行出错：'+(err&&err.message?err.message:err);console.error(err);return}
+  ctx.filter='none';
+  finish();
+  api.input.justPressed=false;api.input.justReleased=false;
+  if(++ticks%12===0){status.style.color='#a1acb5';status.textContent=[TITLE,api.status].concat(Object.entries(api.stats||{}).slice(0,4).map(([k,v])=>k+' '+v)).filter(Boolean).join(' · ')}
+ }
+ requestAnimationFrame(frame)
+}
+const stripParamsInjection=code=>String(code).replace(/^(function\s*\(api,\s*U\)\s*\{)(?:\s*api\.params\s*=\s*\{[\s\S]*?\};)?/,'$1');
+const fnSource=fn=>{if(typeof fn!=='function')return'null';const src=String(fn);return/^(?:function\b|async\b|\(|[A-Za-z_$][\w$]*\s*=>)/.test(src)?src:'function '+src};
+function standaloneCode(id){
+ const d=defs.find(x=>x.id===id)||def,values=params[id],drawSrc=stripParamsInjection(codes[id]),resetSrc=fnSource(d.reset),actionSrc=fnSource(d.action),scan=drawSrc+'\n'+resetSrc+'\n'+actionSrc,uses=n=>new RegExp('\\b'+n+'\\b').test(scan),pre=['const TAU = Math.PI * 2;','const clamp = (v, a, b) => Math.max(a, Math.min(b, v));'];
+ if(uses('PULSES'))pre.push('const PULSES = '+JSON.stringify(PULSES)+';');
+ if(uses('BREATHS'))pre.push('const BREATHS = '+JSON.stringify(BREATHS)+';');
+ if(uses('RHYTHM_META'))pre.push('const RHYTHM_META = '+JSON.stringify(RHYTHM_META)+';');
+ if(uses('rhythmShape')||uses('pulseCycle')||uses('simpleRhythm'))pre.push('const rhythmShape = '+rhythmShape.toString()+';');
+ if(uses('pulseCycle'))pre.push('const pulseCycle = '+pulseCycle.toString()+';');
+ if(uses('breathCycle'))pre.push('const breathCycle = '+breathCycle.toString()+';');
+ if(uses('simpleRhythm'))pre.push('const simpleRhythm = '+simpleRhythm.toString()+';');
+ if(uses('makeCell'))pre.push('const makeCell = '+makeCell.toString()+';');
+ const cat=window.LIFE_CATEGORY_MAP?.[d.cat],accent=cat?cat.color:'#7bd9d0';
+ return [
+  '/* ------------------------------------------------------------',
+  '   生命感研究室 · '+d.title+' / '+d.en,
+  '   由“02 / ALGORITHMS”实验台根据当前参数实时生成。',
+  '   用法：复制整段代码，保存为 .js 后引入任意页面，',
+  '        或直接粘贴到浏览器控制台执行；画布、交互与声音均已内置。',
+  '   参数：修改下方 PARAMS 后刷新页面即可生效。',
+  '   ------------------------------------------------------------ */',
+  '(()=>{',
+  ...pre,'',
+  'const draw = '+drawSrc+';',
+  'const reset = '+resetSrc+';',
+  'const action = '+actionSrc+';',
+  'let soundOn = false;','',
+  '('+standalonePlayer.toString()+')({',
+  '  title: '+JSON.stringify(d.title)+',',
+  '  id: '+JSON.stringify(d.id)+',',
+  '  accent: '+JSON.stringify(accent)+',',
+  '  params: '+JSON.stringify(values,null,2)+',',
+  '  actions: '+JSON.stringify(d.actions||[])+',',
+  '  code: '+JSON.stringify(drawSrc)+',',
+  '  draw, reset, action,',
+  '  setSound: v => { soundOn = v; }',
+  '});','',
+  '})();',''
+ ].join('\n')
+}
+function renderCodeView(){const t=$('#algoCode'),status=$('#codeStatus');t.value=editing?codes[selectedId]:standaloneCode(selectedId);status.classList.remove('error');status.textContent=editing?'编辑模式：这里显示算法主体，参数变化会实时写入；修改后点“运行代码”编译。':'阅读模式：完整可运行代码；参数栏改动会实时同步。复制后保存为 .js 或粘贴到控制台即可执行。'}
 const motionQuery=matchMedia('(prefers-reduced-motion: reduce)');
 const reduced=()=>motionQuery.matches||document.body.classList.contains('reduce-motion');
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,params[selectedId]?.quality||1.5);api.w=Math.max(1,r.width);api.h=Math.max(1,r.height);canvas.width=Math.round(api.w*d);canvas.height=Math.round(api.h*d);ctx.setTransform(d,0,0,d,0,0);dirty=true}
 function defaultParams(id){return{...Object.fromEntries(defs.find(d=>d.id===id).params.map(p=>[p.key,p.value])),...GLOBAL_DEFAULTS}}
 function withParams(code,values){const header=`\napi.params = ${JSON.stringify(values,null,2)};\n`,stripped=String(code).replace(/^(function\s*\(api,\s*U\)\s*\{)(?:\s*api\.params\s*=\s*\{[\s\S]*?\};)?/,'$1');return stripped.replace(/^(function\s*\(api,\s*U\)\s*\{)/,`$1${header}`)}
-function syncLiveCode(){codes[selectedId]=withParams(codes[selectedId],params[selectedId]);$('#algoCode').value=codes[selectedId]}
+function syncLiveCode(){codes[selectedId]=withParams(codes[selectedId],params[selectedId]);if(editing){const t=$('#algoCode');t.value=withParams(t.value,params[selectedId])}else renderCodeView()}
 function compile(){try{const fn=new Function('TAU','clamp','PULSES','BREATHS','RHYTHM_META','rhythmShape','pulseCycle','breathCycle','simpleRhythm','makeCell','soundOn',`"use strict";return (${codes[selectedId]});`)(TAU,clamp,PULSES,BREATHS,RHYTHM_META,rhythmShape,pulseCycle,breathCycle,simpleRhythm,makeCell,soundOn);if(typeof fn!=='function')throw new Error('代码需要返回 function(api, U)');compiled=fn;$('#codeStatus').classList.remove('error');if(editing)$('#codeStatus').textContent='代码已编译；参数变化会实时写入代码。';return true}catch(e){compiled=null;$('#codeStatus').textContent=e.message;$('#codeStatus').classList.add('error');return false}}
 function reset(){if(!def)return;api.state={};api.time=0;api.dt=0;api.stats={};api.status=def.title;api.params=params[selectedId];if(def.reset)def.reset(api,U);dirty=true;$('#algoState').textContent=api.status;updateHud(true)}
 function select(id){if(!defs.some(d=>d.id===id))return;selectedId=id;def=defs.find(d=>d.id===id);api.params=params[id];renderList();renderDefinition();renderParams();syncLiveCode();compile();reset();renderSnapshots();document.dispatchEvent(new CustomEvent('life:algorithmselect',{detail:id}))}
@@ -329,7 +465,7 @@ function restore(data={}){if(data.params)for(const d of defs){const saved=data.p
 function restoreExperiment(data){if(!data||!defs.some(d=>d.id===data.id))throw new Error('备份中没有可识别的算法');const d=defs.find(d=>d.id===data.id);for(const p of [...d.params,...GLOBAL_PARAMS]){const v=data.params?.[p.key];if(p.options){if(p.options.some(o=>o[0]===v))params[d.id][p.key]=v}else if(Number.isFinite(+v))params[d.id][p.key]=clamp(+v,p.min,p.max)}if(typeof data.code==='string'&&data.code.length<150000)codes[d.id]=data.code;select(d.id);emit();toast(`已恢复“${d.title}”实验。`)}
 function saveSnapshot(){const name=$('#snapshotName').value.trim()||`${def.title} · ${new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})}`;snapshots.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),algo:selectedId,name,at:Date.now(),params:clone(params[selectedId]),code:codes[selectedId]});snapshots=snapshots.slice(0,30);$('#snapshotName').value='';renderSnapshots();emit();toast(`已保存快照“${name}”。`)}
 function renderSnapshots(){const own=snapshots.filter(s=>s.algo===selectedId);$('#snapshotList').innerHTML=own.length?own.map(s=>`<div class="snapshot-item"><span>${esc(s.name)}</span><button data-load-snapshot="${esc(s.id)}">载入</button><button data-delete-snapshot="${esc(s.id)}" aria-label="删除快照 ${esc(s.name)}">×</button></div>`).join(''):'<p class="faint">当前算法还没有命名快照。</p>'}
-function setEditing(value){editing=!!value;$('#algoCode').readOnly=!editing;$('#runCode').disabled=!editing;$('#resetCode').disabled=!editing;$('#copyCode').disabled=!editing;$('#exportAlgo').disabled=!editing;$('#exportLabBackup').disabled=!editing;$('#codeStatus').textContent=editing?'代码仅在当前浏览器编译；参数变化会实时写入代码。':'阅读模式；参数实时可见，编辑模式开放修改、复制与导出。';$('#codeStatus').classList.remove('error')}
+function setEditing(value){editing=!!value;$('#algoCode').readOnly=!editing;$('#runCode').disabled=!editing;$('#resetCode').disabled=!editing;$('#copyCode').disabled=false;$('#exportAlgo').disabled=!editing;$('#exportLabBackup').disabled=!editing;renderCodeView()}
 function pointer(e){const r=canvas.getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*api.w,y:(e.clientY-r.top)/r.height*api.h}}
 canvas.addEventListener('pointermove',e=>{Object.assign(api.input,pointer(e));api.input.active=true;dirty=true});
 canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);Object.assign(api.input,pointer(e),{active:true,down:true,justPressed:true,justReleased:false});dirty=true});
@@ -346,9 +482,9 @@ $('#algoStep').addEventListener('click',()=>{stepOnce=true;dirty=true});$('#algo
 $('#resetParams').addEventListener('click',()=>{params[selectedId]=defaultParams(selectedId);api.params=params[selectedId];renderParams();syncLiveCode();compile();reset();emit();toast('已恢复默认参数。')});
 $('#algoSound').addEventListener('click',()=>{soundOn=!soundOn;$('#algoSound').textContent=soundOn?'声音 ON':'声音 OFF';$('#algoSound').setAttribute('aria-pressed',String(soundOn));compile();if(soundOn)U.tone(330,.12,.025)});
 $('#algoPng').addEventListener('click',()=>canvas.toBlob(blob=>{if(blob)download(`生命感-${def.title}-${new Date().toISOString().slice(0,10)}.png`,blob)},'image/png'));
-$('#runCode').addEventListener('click',()=>{if(!editing)return;codes[selectedId]=withParams($('#algoCode').value,params[selectedId]);$('#algoCode').value=codes[selectedId];if(compile()){reset();emit();toast('代码已编译并运行。')}});
-$('#resetCode').addEventListener('click',()=>{if(!editing)return;codes[selectedId]=def.draw.toString();syncLiveCode();compile();reset();emit();toast('已恢复此算法的默认代码。')});
-$('#copyCode').addEventListener('click',async()=>{if(!editing)return;try{await navigator.clipboard.writeText($('#algoCode').value);toast('算法代码已复制。')}catch(e){$('#algoCode').select();document.execCommand('copy');toast('已选择代码，请使用复制命令。')}});
+$('#runCode').addEventListener('click',()=>{if(!editing)return;codes[selectedId]=withParams($('#algoCode').value,params[selectedId]);if(compile()){renderCodeView();reset();emit();toast('代码已编译并运行。')}});
+$('#resetCode').addEventListener('click',()=>{if(!editing)return;codes[selectedId]=withParams(def.draw.toString(),params[selectedId]);renderCodeView();compile();reset();emit();toast('已恢复此算法的默认代码。')});
+$('#copyCode').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#algoCode').value);toast(editing?'算法代码已复制。':'可运行代码已复制，保存为 .js 或粘贴到控制台即可执行。')}catch(e){$('#algoCode').focus();$('#algoCode').select();document.execCommand('copy');toast('已选择代码，请使用复制命令。')}});
 $('#saveSnapshot').addEventListener('click',saveSnapshot);$('#snapshotName').addEventListener('keydown',e=>{if(e.key==='Enter')saveSnapshot()});
 $('#snapshotList').addEventListener('click',e=>{const load=e.target.closest('[data-load-snapshot]'),del=e.target.closest('[data-delete-snapshot]');if(load){const s=snapshots.find(x=>x.id===load.dataset.loadSnapshot);if(!s)return;params[s.algo]=clone(s.params);codes[s.algo]=s.code;select(s.algo);emit();toast(`已载入快照“${s.name}”。`)}if(del){snapshots=snapshots.filter(x=>x.id!==del.dataset.deleteSnapshot);renderSnapshots();emit();toast('快照已删除。')}});
 $('#exportAlgo').addEventListener('click',()=>{if(!editing)return;const data={type:'life-algorithm',version:1,exportedAt:new Date().toISOString(),id:selectedId,title:def.title,params:clone(params[selectedId]),code:codes[selectedId]};download(`生命感算法-${def.title}.json`,new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))});
