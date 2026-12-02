@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d12">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="生境光谱场：可测量、可复现、可导出的动态空间感色谱实验台。OKLCH 色谱、三层空间、生命节拍、水墨与釉层材料、色差和设备验证。">
+<title>生境光谱场 · 生命感色彩实验台</title>
+<link rel="stylesheet" href="styles.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#workspace">跳到实验工作台</a>
+<header class="topbar">
+  <div class="brand"><span class="brand-orbit" aria-hidden="true"><i></i></span><div><b>生境光谱场</b><span>LIVING SPECTRUM FIELD</span></div></div>
+  <div class="top-status"><span class="live-dot" aria-hidden="true"></span><span>本地实验</span><span class="divider">/</span><span>算法模拟 · 非传感器</span></div>
+  <div class="top-actions">
+    <span class="version">P0 · V1.0.0</span>
+    <button id="helpButton" class="icon-button" aria-label="使用说明与快捷键" title="使用说明与快捷键">?</button>
+    <label class="button compact" for="importFile">导入</label><input id="importFile" type="file" accept=".json,application/json" hidden>
+    <details class="export-menu"><summary class="button primary compact">导出实验</summary><div class="export-popover"><button id="exportConfig">完整配置 JSON</button><button id="exportPassport">色谱行为护照</button><button id="exportPng">当前帧 PNG</button><button id="exportSvg">静态色谱 SVG</button></div></details>
+  </div>
+</header>
+<noscript><div class="no-js">请启用 JavaScript 以运行色彩计算、节拍引擎和动态画布。</div></noscript>
+<main>
+  <section class="intro" aria-labelledby="pageTitle">
+    <div><p class="eyebrow">CHROMATIC WIND TUNNEL / 01</p><h1 id="pageTitle">让颜色，拥有<span>时间与空间。</span></h1></div>
+    <p>身份色保持连续，能量随事件回应。调整色谱、空间、节拍与材料，在可复现的动态场中观察颜色如何存在、迁移与恢复。</p>
+  </section>
+
+  <div class="workspace" id="workspace">
+    <aside class="library panel" aria-label="色谱与场景库">
+      <div class="panel-heading"><span>实验库</span><span class="micro">LIBRARY</span></div>
+      <section>
+        <h2>中国元素色谱 <span>03</span></h2>
+        <div id="spectrumLibrary" class="spectrum-library"></div>
+        <p class="section-note">联调色值，非传统色标准。来源与不确定性随配置导出。</p>
+        <div class="button-row"><button id="newSpectrum">新建</button><button id="copySpectrum" title="把当前 A 色谱复制到 B">A → B</button></div>
+      </section>
+      <section>
+        <h2>场景模板 <span>05</span></h2>
+        <div id="scenarioLibrary" class="scenario-library"></div>
+        <button id="playScenario" class="wide">从当前时间播放场景</button>
+      </section>
+      <section>
+        <h2>对照实验</h2>
+        <button id="materialExperiment" class="experiment-card"><span>EXP–01</span><b>水墨 × 釉层</b><small>同步 A 到 B，仅保留材质差异</small></button>
+        <button id="pathExperiment" class="experiment-card"><span>EXP–05</span><b>短弧 × 中性路径</b><small>同步节点，检查融合中点</small></button>
+        <button id="deviceExperiment" class="experiment-card"><span>EXP–06</span><b>sRGB × Display P3</b><small>同一色谱的设备映射对照</small></button>
+      </section>
+      <section class="provenance-box">
+        <h2>来源记录</h2>
+        <label for="provenanceNote">色谱来源与采样说明</label>
+        <textarea id="provenanceNote" rows="5" maxlength="1200"></textarea>
+        <span class="tag">SYNTHETIC / EXPERIMENTAL</span>
+      </section>
+    </aside>
+
+    <div class="stage-column">
+      <section class="stage-panel panel" aria-label="动态光谱实验画布">
+        <div class="stage-toolbar">
+          <div class="view-tabs" role="tablist" aria-label="实验视图">
+            <button data-view="space" role="tab" aria-selected="true">空间场</button>
+            <button data-view="spectrum" role="tab" aria-selected="false">色谱条</button>
+            <button data-view="material" role="tab" aria-selected="false">材料 A/B</button>
+            <button data-view="rhythm" role="tab" aria-selected="false">节奏</button>
+            <button data-view="analysis" role="tab" aria-selected="false">色差</button>
+            <button data-view="functional" role="tab" aria-selected="false">功能验证</button>
+          </div>
+          <button id="compareToggle" class="compare-toggle" aria-pressed="true" title="显示或隐藏 B 对照">A/B</button>
+        </div>
+        <div class="analysis-picker" id="analysisPicker" hidden><label for="analysisView">分析图层</label><select id="analysisView"><option value="spatial">空间差异曲线</option><option value="temporal">时间色差热图</option><option value="device">设备映射对照</option><option value="fusion">节点融合矩阵</option></select><span id="analysisStamp" class="micro"></span></div>
+        <div class="canvas-wrap" id="canvasWrap">
+          <canvas id="mainCanvas" tabindex="0" role="img" aria-label="动态空间色谱。拖动视点、消失点、光源点或事件点；点击画面注入局部事件。所有控制点也可在参数栏中调整。"></canvas>
+          <div class="canvas-topline"><span id="canvasMode">SPATIAL FIELD / 空间场</span><span id="fpsLabel">— FPS</span></div>
+          <div class="canvas-bottomline"><span id="canvasHint">拖动控制点 · 点击注入模拟事件</span><span id="renderScale">CANVAS 2D</span></div>
+        </div>
+        <div class="stage-caption"><span><i class="legend-line"></i>远 / 中 / 近三层</span><span id="activeDescription">A · 水墨长卷 · 水墨</span><span id="motionDescription">连续动态</span></div>
+      </section>
+
+      <section class="transport panel" aria-label="统一主时钟与时间轴">
+        <div class="transport-main">
+          <button id="playButton" class="play-button" aria-pressed="true" title="空格：播放或暂停"><span id="playIcon" aria-hidden="true">Ⅱ</span><span id="playText">暂停</span></button>
+          <button id="beatButton" title="快捷键 B：手动打拍">打拍</button>
+          <button id="stepButton" title="前进一个显示帧">单步</button>
+          <div class="time-readout"><b id="timeLabel">00:00.000</b><span>MASTER CLOCK</span></div>
+          <div class="phase-readout"><span>节拍相位</span><b id="phaseLabel">0.000</b></div>
+          <div class="beat-lamp" id="beatLamp" aria-label="节拍能量"><i></i></div>
+        </div>
+        <div class="timeline-row"><span>0 s</span><input id="timeline" type="range" min="0" max="16" step="0.001" value="0" aria-label="统一时间轴（秒）"><span id="durationLabel">16 s</span></div>
+        <div class="keyframe-row"><span>关键帧</span><div id="keyframeButtons" class="segmented"><button data-keyframe="0">0%</button><button data-keyframe="25">25%</button><button data-keyframe="50">50%</button><button data-keyframe="75">75%</button><button data-keyframe="100">100%</button></div><button id="saveKeyframe">保存帧＋配置</button><button id="resetClock">时间归零</button></div>
+        <div class="waveform-head"><span id="waveformTitle">心跳 · 双峰 / 手动 BPM</span><span>共享时间 · 相位积分 · 局部脉冲</span></div>
+        <canvas id="waveformCanvas" role="img" aria-label="当前节拍源波形与 A/B 播放相位"></canvas>
+      </section>
+
+      <section class="spectrum-editor panel" aria-labelledby="editorTitle">
+        <div class="section-header"><div><p class="eyebrow">SPECTRUM NODES / 03–07</p><h2 id="editorTitle"><span id="editorTarget">A</span> · <span id="editorName">水墨长卷</span></h2></div><div class="button-row"><button id="addStop">添加节点</button><button id="duplicateStop">复制节点</button></div></div>
+        <div id="stopList" class="stop-list"></div>
+        <p class="section-note">节点自动排序；HEX 是 sRGB 联调入口，L / C / h 为 OKLCH。修改任一表示会同步另一种表示，超色域颜色按当前映射策略显示。</p>
+      </section>
+      <section class="snapshots panel" aria-label="关键帧快照">
+        <div class="panel-heading"><span>实验快照</span><span class="micro" id="snapshotCount">0 FRAMES</span></div>
+        <div id="snapshotList" class="snapshot-list"><p class="empty-state">尚未保存关键帧。快照包含 A/B 完整配置、主时钟、种子与模拟事件。</p></div>
+      </section>
+    </div>
+
+    <aside class="inspector panel" aria-label="参数检查器">
+      <div class="inspector-head"><div><p class="eyebrow">PARAMETERS</p><h2>参数检查器</h2></div><div class="target-switch" role="group" aria-label="当前编辑目标"><button id="targetA" aria-pressed="true">A</button><button id="targetB" aria-pressed="false">B</button></div></div>
+      <div class="inspector-tools"><button id="resetParams">恢复默认</button><button id="showDiff">修改 <span id="diffCount">0</span></button><span id="lockCount">0 锁定</span></div>
+      <div class="motion-modes" role="group" aria-label="动态模式"><button data-motion="full" aria-pressed="true">完整</button><button data-motion="reduced-motion" aria-pressed="false">减弱</button><button data-motion="static" aria-pressed="false">静态</button><button data-motion="high-contrast" aria-pressed="false">高对比</button></div>
+      <div id="parameterGroups" class="parameter-groups"></div>
+      <div class="source-note"><b>数据来源</b><p>所有节拍、环境光与任务状态均为明确标注的算法模拟。本页不访问麦克风、位置、心率或真实环境传感器。</p></div>
+    </aside>
+  </div>
+
+  <section class="analysis-section panel" id="analysisSection" aria-labelledby="analysisTitle">
+    <div class="analysis-header"><div><p class="eyebrow">MEASURE, DON'T GUESS</p><h2 id="analysisTitle">色谱测量与功能检查</h2><p>ΔEOK、CIEDE2000、色域映射与 WCAG 对比度。阈值只用于当前实验提示，不是跨材料与设备的通用合格线。</p></div><button id="runAnalysis" class="primary">重新测量当前配置</button></div>
+    <div class="metric-grid" id="metricGrid"></div>
+    <div class="analysis-grid">
+      <article class="chart-card"><div class="chart-head"><div><span>01 / SPATIAL</span><h3>空间色差与变化率</h3></div><div class="target-switch small" id="analysisTarget" role="group" aria-label="分析目标"><button data-analysis-target="A" aria-pressed="true">A</button><button data-analysis-target="B" aria-pressed="false">B</button></div></div><canvas id="spatialChart" role="img" aria-label="空间色差曲线，点击查看源色与映射色"></canvas><div id="spatialSummary" class="chart-summary"></div></article>
+      <article class="chart-card"><div class="chart-head"><div><span>02 / TEMPORAL</span><h3>时间色差热图</h3></div><span class="micro">ΔEOK / 纹理辅助</span></div><canvas id="temporalChart" role="img" aria-label="时间色差热图，横轴时间，纵轴色谱位置，点击查看测量条件"></canvas><div id="temporalSummary" class="chart-summary"></div></article>
+    </div>
+    <div class="analysis-grid lower">
+      <article class="chart-card"><div class="chart-head"><div><span>03 / DEVICE</span><h3>设备与色域映射</h3></div><span id="p3Support" class="tag"></span></div><div class="table-wrap"><table><thead><tr><th>节点 / 源色</th><th>sRGB</th><th>Display P3</th><th>ΔE00</th><th>状态</th></tr></thead><tbody id="deviceTable"></tbody></table></div></article>
+      <article class="chart-card"><div class="chart-head"><div><span>04 / FUSION</span><h3>节点融合矩阵</h3></div><span class="micro">MIDPOINT / 50%</span></div><div id="fusionMatrix" class="fusion-matrix"></div><p class="section-note">点击色块查看两个源节点、中点 OKLCH、映射色和提示。低彩度提示仅标记待复核的中性化中点。</p></article>
+    </div>
+    <article class="chart-card functional-report"><div class="chart-head"><div><span>05 / SIGNAL</span><h3>功能层最不利关键帧</h3></div><span class="micro">独立合成 · 不参与节拍染色</span></div><div class="table-wrap"><table><thead><tr><th>功能元素</th><th>阈值</th><th>最低对比度</th><th>检查</th><th>测量条件</th></tr></thead><tbody id="functionalTable"></tbody></table></div></article>
+    <details class="core-checks"><summary>核心算法自检 <span id="coreCheckStatus">尚未运行</span></summary><div class="button-row"><button id="runCoreChecks">运行色彩与节奏自检</button></div><div id="coreCheckResults"></div></details>
+  </section>
+
+  <footer class="footer"><div><b>身份色负责“它是谁”，节奏负责“它何时回应”。</b><p>水墨与釉层是视觉近似，不是真实颜料或物理光谱预测。CIEDE2000 使用 sRGB D65 → XYZ D65 → CIE Lab 条件。</p></div><div><span>任务基线 V0.1 / SCHEMA 1.0</span><p>零外部依赖 · 本地计算 · 可复现种子 · 不上传数据</p></div></footer>
+</main>
+
+<dialog id="measureDialog" class="modal"><div class="modal-head"><div><p class="eyebrow">TRACEABLE SAMPLE</p><h2 id="measureTitle">测量来源</h2></div><button data-close="measureDialog" aria-label="关闭测量详情">×</button></div><div id="measureBody"></div></dialog>
+<dialog id="diffDialog" class="modal"><div class="modal-head"><div><p class="eyebrow">PARAMETER DELTA</p><h2>相对默认参数的修改</h2></div><button data-close="diffDialog" aria-label="关闭参数差异">×</button></div><div id="diffBody"></div></dialog>
+<dialog id="helpDialog" class="modal help-modal"><div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>从一次可复现实验开始</h2></div><button data-close="helpDialog" aria-label="关闭使用说明">×</button></div><ol><li>在左侧选择色谱与场景；用 A/B 切换编辑目标，点击 A → B 建立同步对照。</li><li>在空间场拖动四个控制点。单击其他位置会注入一次明确标记的模拟事件；也可用参数栏精确输入。</li><li>参数行的菱形按钮用于控制变量锁定。锁定的参数不会被恢复默认、导入或对照同步覆盖。</li><li>暂停后可拖动统一时间轴、查看关键帧和保存 PNG；导出护照会附带当前测量、完整配置与种子。</li><li>减弱动态、静态和高对比模式停止连续播放，但保留当前帧、身份与功能状态，仍可手动逐帧检查。</li></ol><div class="shortcut-list"><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 手动打拍</span><span><kbd>←</kbd><kbd>→</kbd> 前后 0.1 秒</span><span><kbd>Shift</kbd>＋方向键 1 秒</span></div><p class="section-note">推荐 Chrome / Edge 新版。直接打开 index.html 即可运行；Display P3 的真实显示效果依赖浏览器、操作系统与屏幕，未支持时只提供数值映射和 sRGB 回退预览。</p></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

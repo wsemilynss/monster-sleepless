@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f3f3f1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="生境光谱场 V3：经由十种导光介质从作品中提取光谱，进入参数化曲面光空间，以统一节拍源、体积雾、手机 / 平板取景测试生命感光谱。">
+<title>生境光谱场 · 生命感光谱实验</title>
+<link rel="stylesheet" href="styles.css">
+<script src="js/color.js" defer></script>
+<script src="js/samples.js" defer></script>
+<script src="js/sampler.js" defer></script>
+<script src="js/rhythm.js" defer></script>
+<script src="js/shaders.js" defer></script>
+<script src="js/lab.js" defer></script>
+<script src="js/main.js" defer></script>
+</head>
+<body data-stage="sample" data-ui="on" data-mode="mirror" data-device="full" data-fog="on">
+<div id="deviceStage" class="device-stage" hidden aria-hidden="true"><div class="device-glow"></div><div class="device-bloom"></div><div class="device-body"></div></div>
+<canvas id="labCanvas" role="img" aria-label="光谱实验空间：拖动旋转视角，滚轮推近，单击让光回应"></canvas>
+
+<canvas id="sampleCanvas" tabindex="0" role="img" aria-label="生境取样画面：拖动取样窗，方向键微调位置"></canvas>
+<div class="drop-veil" aria-hidden="true"><span>松开以载入照片</span></div>
+
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i></span><div><b>生境光谱场</b><small>LIVING SPECTRUM FIELD · V3</small></div></div>
+  <nav class="stepper" aria-label="流程">
+    <button class="step" data-goto="sample"><i>01</i><span>取样</span></button>
+    <span class="step-line" aria-hidden="true"></span>
+    <button class="step" data-goto="lab"><i>02</i><span>光谱实验</span></button>
+  </nav>
+  <div class="top-actions">
+    <button id="conceptBtn" class="ghost">体系 <small>CONCEPT</small></button>
+    <details class="menu"><summary class="ghost">导出</summary>
+      <div class="menu-pop glass"><button id="exportPng">当前帧 PNG</button><button id="exportJson">光谱护照 JSON</button><label for="importFile">导入护照 JSON…</label></div>
+    </details>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+    <button id="immersiveBtn" class="icon" title="沉浸观看（H）" aria-label="沉浸观看"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="helpBtn" class="icon" title="使用说明" aria-label="使用说明">?</button>
+  </div>
+</header>
+<button id="exitImmersive" class="exit-immersive glass">退出沉浸 · Esc</button>
+
+<!-- 01 取样 -->
+<section id="sampleUI" class="stage-ui" aria-label="01 取样">
+  <aside class="glass panel sample-left">
+    <p class="eyebrow">01 · SAMPLING</p>
+    <h1>从作品里，<br>取一束光。</h1>
+    <p class="lead">让画面穿过磨砂、棱镜、长虹玻璃、光纤……十种导光介质——散射、折射、反射与导光重组画面，留下不同的光色关系。这就是一条光谱。</p>
+    <div class="block">
+      <div class="block-head"><span>生境</span><small>HABITAT</small></div>
+      <div id="habitatList" class="habitat-grid"></div>
+      <label class="upload" for="uploadFile"><b>＋ 上传自己的照片</b><small>也可直接拖入或粘贴</small></label>
+      <input id="uploadFile" type="file" accept="image/*" hidden>
+    </div>
+    <div class="block">
+      <div class="block-head"><span>导光介质</span><small>MEDIUM · 10</small></div>
+      <div id="mediumList"></div>
+      <p id="mediumNote" class="note"></p>
+    </div>
+    <div class="block">
+      <div class="block-head"><span>取样窗</span><small>LENS</small></div>
+      <div class="seg" id="shapeSeg"><button data-shape="capsule">胶囊</button><button data-shape="circle">圆</button><button data-shape="rect">方</button></div>
+      <label class="slider"><span>模糊</span><input id="blurRange" type="range" min="8" max="60" value="30"><output>30</output></label>
+      <label class="slider"><span>光谱节点</span><input id="countRange" type="range" min="3" max="7" value="5"><output>5</output></label>
+    </div>
+  </aside>
+
+  <aside class="glass panel sample-right">
+    <p class="eyebrow">EXTRACTED SPECTRUM</p>
+    <h2>提取光谱 <small>感知折点 · OKLab</small></h2>
+    <div id="extractBar" class="extract-bar"></div>
+    <ol id="extractStops" class="extract-stops"></ol>
+    <div class="block-head"><span>五层角色</span><small>点击色块调整 · FIVE ROLES</small></div>
+    <div id="extractRoles" class="roles"></div>
+    <button id="enterLab" class="primary big">进入光谱实验 <span aria-hidden="true">→</span></button>
+    <div class="presets"><span>或直接使用预设光谱</span><div id="presetList"></div></div>
+  </aside>
+  <p class="hint sample-hint">拖动取样窗 · 拖动右下角手柄或滚轮缩放 · 单击画面任意处移动取样</p>
+</section>
+
+<!-- 02 光谱实验 -->
+<section id="labUI" class="stage-ui" aria-label="02 光谱实验">
+  <nav id="modeRail" class="glass rail" aria-label="光的形态"></nav>
+  <div class="top-tools">
+    <div id="materialBar" class="glass material-bar" role="group" aria-label="材料"></div>
+    <div class="glass view-bar" role="group" aria-label="取景与雾">
+      <span class="mini-label">取景</span><div id="deviceSeg" class="seg small device-seg"></div>
+      <span class="vsep" aria-hidden="true"></span>
+      <button id="fogToggle" class="fog-toggle" aria-pressed="true" title="雾（F）：打开看见光的立体形态，关闭回到错觉逻辑"><i></i><span>雾 · 开</span></button>
+      <button id="fibToggle" class="fog-toggle fib-toggle" aria-pressed="true" title="导光丝（G）：透明纤维只在穿过光的截面处发亮，转动视角时光形被切分、漂浮"><i></i><span>导光丝 · 开</span></button>
+      <input id="fogRange" class="fog-range" type="range" min="0" max="1" step="0.01" aria-label="雾的浓淡">
+    </div>
+  </div>
+
+  <div id="viewMeter" class="glass view-meter" data-show="false">
+    <div><small>视点对齐 · PARALLAX</small><b id="alignVal">0%</b></div>
+    <span class="meter" id="bAlign"></span>
+    <p id="alignText"></p>
+    <button id="snapBtn" class="ghost small">回到视点 <kbd>V</kbd></button>
+  </div>
+  <span id="probeRing" class="probe-ring" aria-hidden="true"></span>
+
+  <div class="dock-col">
+  <aside id="paramDock" class="glass dock dock-param" data-open="true" aria-label="参数">
+    <button class="dock-tab" data-dock="paramDock"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button>
+    <div class="dock-body" id="paramBody"></div>
+  </aside>
+
+  <aside id="dataDock" class="glass dock dock-data" data-open="true" aria-label="实时数据">
+    <button class="dock-tab" data-dock="dataDock"><span>实时数据</span><small>LIVE DATA</small><i aria-hidden="true">›</i></button>
+    <div class="dock-body">
+      <div class="probe">
+        <span id="probeSwatch" class="probe-swatch"></span>
+        <div><b id="probeHex">—</b><span id="probeLch">L — · C — · h —</span><small id="probeMeta">探针 · 视野中心</small></div>
+      </div>
+      <canvas id="historyStrip" class="history" aria-label="探针颜色的最近 20 秒"></canvas>
+      <div class="history-label"><span>−20 s</span><span>颜色的时间痕迹</span><span>现在</span></div>
+      <div class="metrics">
+        <div class="metric"><span>身份偏离 <small>ΔE00 ↔ 身份色</small></span><b id="mIdentity">—</b><i class="meter" id="bIdentity"></i></div>
+        <div class="metric"><span>变化速度 <small>ΔE00 / s</small></span><b id="mRate">—</b><i class="meter zones" id="bRate"></i><em id="mRateZone"></em></div>
+        <div class="metric"><span>温度 <small>OKLab b · a</small></span><b id="mTemp">—</b><i class="meter temp" id="bTemp"></i></div>
+        <div class="metric"><span>对比 <small>WCAG</small></span><b id="mContrast">—</b></div>
+      </div>
+      <ol class="layers">
+        <li><b>身份</b><small>它是谁</small><span id="lIdentity"></span></li>
+        <li><b>空间</b><small>它在哪里</small><span id="lSpace"></span></li>
+        <li><b>节奏</b><small>它何时回应</small><span id="lRhythm"></span></li>
+        <li><b>材料</b><small>它如何存在</small><span id="lMaterial"></span></li>
+        <li><b>痕迹</b><small>它曾经发生什么</small><span id="lTrace"></span></li>
+      </ol>
+      <p class="response" id="responseVal">单击空间，光会在下一拍回应</p>
+      <p class="render-meta" id="renderMeta"></p>
+    </div>
+  </aside>
+  </div>
+
+  <footer class="glass lifebar" aria-label="生命节拍与光谱">
+    <div class="ribbon-head"><b id="ribbonName"></b><span id="ribbonRoles" class="ribbon-roles"></span><small>拖动节点调整位置 · 单击改色 · 亮框为当前「潮位」</small></div>
+    <div id="ribbon" class="ribbon"></div>
+    <div class="life-row">
+      <button id="playBtn" class="play" aria-label="暂停"></button>
+      <span id="beatLamp" class="lamp" aria-label="节拍"></span>
+      <div id="sourceSeg" class="seg sources" role="group" aria-label="节拍源"></div>
+      <div class="bpm"><button id="bpmDown" aria-label="减慢">−</button><b id="bpmVal">66</b><small id="bpmUnit">BPM</small><button id="bpmUp" aria-label="加快">＋</button><button id="tapBtn" class="tap">打拍 <kbd>B</kbd></button></div>
+      <div id="speedSeg" class="seg" role="group" aria-label="变化速度"></div>
+      <div class="wave-wrap"><canvas id="wave" class="wave" aria-label="脉 · 息 · 潮 波形"></canvas><span class="wave-legend"><i class="lp"></i>脉<i class="lb"></i>息<i class="lt"></i>潮</span></div>
+      <div class="clock"><b id="clockVal">00:00</b><small id="lifeVal"></small></div>
+    </div>
+  </footer>
+  <p class="hint lab-hint" id="labHint">拖动旋转视角 · 滚轮推近 · 单击让光回应 · 1–5 光的形态 · F 雾 · G 导光丝 · D 取景 · 拖动光球移动光源</p>
+  <div class="no-webgl-note glass">当前浏览器不支持 WebGL2，光空间无法渲染。请使用新版 Chrome / Edge。</div>
+  <div class="lab-loading" aria-live="polite"><i></i><span>光空间生成中 · 首次编译着色器约需数秒</span></div>
+</section>
+
+<input id="stopColor" type="color" class="visually-hidden" tabindex="-1" aria-hidden="true">
+
+<aside id="conceptSheet" class="sheet" data-open="false" aria-hidden="true" aria-labelledby="conceptTitle">
+  <div class="sheet-scrim" data-close-sheet></div>
+  <div class="sheet-body glass">
+    <button class="sheet-close icon" data-close-sheet aria-label="关闭">×</button>
+    <p class="eyebrow">LIVING SPECTRUM SYSTEM · CORE IDEA</p>
+    <h2 id="conceptTitle">生命感光谱体系</h2>
+    <p class="manifesto">生命感色彩体系的目标不是「看起来自然」，<br>而是让人在色彩中感知到 <em>节奏</em>、<em>温度</em>、<em>成长</em>、<em>变化</em> 与 <em>被回应</em>。</p>
+    <p>色彩因此从「审美选择」升级为一种<b>系统工具</b>——同时承担 <b>沟通</b>、<b>导向</b>、<b>情绪</b> 与 <b>氛围</b> 四种功能。</p>
+
+    <div class="principle">
+      <p class="eyebrow">一句话原则</p>
+      <ol>
+        <li><b>身份色</b>负责<span>「它是谁」</span></li>
+        <li><b>空间色</b>负责<span>「它在哪里」</span></li>
+        <li><b>节奏</b>负责<span>「它何时回应」</span></li>
+        <li><b>材料</b>负责<span>「它如何存在」</span></li>
+        <li><b>痕迹</b>负责<span>「它曾经发生什么」</span></li>
+      </ol>
+    </div>
+
+    <h3>五层如何落到光谱里</h3>
+    <div class="table-wrap"><table>
+      <thead><tr><th>层</th><th>光谱中的变量</th><th>实验台里的控制</th><th>可验证指标</th></tr></thead>
+      <tbody>
+        <tr><td><b>身份</b></td><td>色相锚点；漂移上限</td><td>取样得到的身份色 · 身份锚定</td><td>身份偏离 ΔE00</td></tr>
+        <tr><td><b>空间</b></td><td>曲面空间的纵深、近浓远淡；视点；光源位置</td><td>光的形态 · 雾 · 空间曲率 / 流体形变 · 光源平面 · 视角</td><td>视点对齐度 · 远近 ΔL</td></tr>
+        <tr><td><b>节奏</b></td><td>脉 ⊂ 息 ⊂ 潮 三级时间；参数段循环</td><td>节拍源 · 速度 · 脉/息/潮强度 · 参数 LOOP（以拍为周期）</td><td>回应延迟 · 相位 · ΔE00/s</td></tr>
+        <tr><td><b>材料</b></td><td>透射、散射、层叠、网点、釉、虹彩</td><td>十种取样介质 · 雾面 / 层叠 / 网点 / 釉光 · 光宠肌理</td><td>颗粒度 · 层数 · 对比</td></tr>
+        <tr><td><b>痕迹</b></td><td>事件残留与衰减；成长</td><td>单击回应 · 留痕时长 · 成长速率</td><td>残留数量 · 半衰期 · 成长值</td></tr>
+      </tbody>
+    </table></div>
+
+    <h3>五种被感知的生命</h3>
+    <dl class="perceive">
+      <div><dt>节奏</dt><dd>同一个主时钟分出脉、息、潮：脉给回应，息给体量，潮给色彩迁移——它们是一个整体，而不是三条独立动画。</dd></div>
+      <div><dt>温度</dt><dd>潮汐推动光谱在身份色两侧缓慢往返，色温随之偏暖或偏冷；数据面板用 OKLab b/a 实时标注。</dd></div>
+      <div><dt>成长</dt><dd>持续在场与每一次回应都会让光体略微扩张、层次更丰富；长时间无人时缓慢回落。</dd></div>
+      <div><dt>变化</dt><dd>参照 James Turrell：最动人的变化低于察觉阈值。「阈下」速度让 ΔE00/s 保持在可感边界之下。</dd></div>
+      <div><dt>被回应</dt><dd>单击空间，光不是立刻跳变，而是在下一拍以涟漪回应，并留下逐渐褪去的痕迹；揉捏光宠，它会像捏捏乐一样慢慢回弹。</dd></div>
+    </dl>
+
+    <h3>空间：错觉与立体</h3>
+    <p>空间不再是直角盒子，而是没有绝对直角的曲面舱体——参照扎哈·哈迪德的参数化与流体建筑，墙、顶、地以连续曲面相接，流线在表面延展。<b>打开雾</b>，光获得体积：投形变成光锥、洞口吐出光束、天之渊落下光柱，随视角变成不同的立体造型；<b>关闭雾</b>，光回到表面，重新显出错觉的逻辑。</p>
+
+    <p class="closing">全局光由此获得的不只是色彩参数，而是一套兼具 <b>艺术表现</b>、<b>生命因果</b>、<b>空间纵深</b> 与 <b>工程可验证性</b> 的动态光谱语言。</p>
+    <p class="refs">空间与光的参考：James Turrell（Skyspace / Space Division / Ganzfeld / Aten Reign / Projection Pieces）—— 光不是照亮物体的手段，而是可以被占据的体量；变化以分钟计。Felice Varini 及建筑透视中的视差 —— 形只在唯一视点闭合，移动即瓦解。Zaha Hadid 的参数化曲面 —— 空间没有绝对的转角，只有连续流动的面。</p>
+  </div>
+</aside>
+
+<dialog id="helpDialog" class="modal glass">
+  <div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>两步完成一次光谱实验</h2></div><button class="icon" data-close aria-label="关闭">×</button></div>
+  <ol class="guide">
+    <li><b>01 取样</b>：选择一张作品（敦煌壁画 / 插画 / 中国画 / 肌理 / 荷花 / 实拍）或上传照片，选择十种导光介质之一（磨砂、乳白、棱镜、长虹、菲涅尔、水波、二向色、光纤、反光镜、凸面镜），拖动、缩放取样窗。右侧实时显示按感知折点提取的光谱与五层角色，点击角色色块可调整颜色。</li>
+    <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；天之渊里上下拖动可以抬头看光井深处；光宠可以直接按住表面揉捏。</li>
+    <li>顶部「取景」切换全屏 / 手机 / 平板；手机与平板采用暗色环境，屏幕光会晕染周围环境，回到全屏恢复浅色。「雾」打开看见光的立体形态，关闭回到错觉逻辑。「导光丝」在空间里悬挂层层透明纤维，丝只在穿过光的截面处发亮——转动视角时，光形被切成不同纵深的切片，沿丝滑动、游离漂浮（参照杨淞《光纤维传导》）。光源可在空间中直接拖动光球，或在「空间」参数的平面图里拖动。</li>
+    <li>底部生命条是唯一的节拍源：脉 → 回应，息 → 光体呼吸，潮 → 光谱迁移。任一滑杆右侧的 ↻ 或数值可开启「参数循环」，让这一段参数随拍往复，也可随时退出。</li>
+    <li>参数与实时数据都可以折叠；按 H 进入沉浸观看，只留下光。</li>
+  </ol>
+  <div class="shortcuts"><span><kbd>1</kbd>–<kbd>5</kbd> 光的形态</span><span><kbd>F</kbd> 雾</span><span><kbd>G</kbd> 导光丝</span><span><kbd>D</kbd> 取景</span><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 打拍</span><span><kbd>V</kbd> 回到视点</span><span><kbd>R</kbd> 复位视角</span><span><kbd>H</kbd> 沉浸</span></div>
+  <p class="note">渲染为算法模拟的光空间，非物理光谱预测；探针读数取自屏幕像素（sRGB）。本页不访问摄像头、麦克风等传感器，照片仅在本地处理。旧版实验台保留在 <a href="v1/index.html">v1/</a>。</p>
+</dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
