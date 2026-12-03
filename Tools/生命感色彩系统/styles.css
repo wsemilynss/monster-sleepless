@@ -532,17 +532,26 @@ body[data-stage="lab"]:not([data-device="full"]) .toast { background: #eef0f5; c
   .top-actions { gap: 4px; }
 }
 
-#paramDock .dock-tab { cursor: grab; touch-action: none; user-select: none; }
-#paramDock .dock-tab:active { cursor: grabbing; }
+#paramDock .dock-head { display: flex; align-items: center; gap: 3px; padding-left: 10px; cursor: grab; touch-action: none; user-select: none; }
+#paramDock .dock-head:active { cursor: grabbing; }
+#paramDock .dock-tab { flex: 1; cursor: pointer; }
+.dock-drag-grip { flex: none; width: 14px; display: grid; grid-template-columns: repeat(2, 4px); gap: 3px; opacity: .62; }
+.dock-drag-grip i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-2); }
 .dock.is-floating { position: fixed; right: auto; bottom: auto; z-index: 24; flex: none; align-self: auto; max-height: none; }
-.dock-resize { display: none; position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; }
-.dock-resize::before, .dock-resize::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); }
-.dock-resize::after { right: 7px; bottom: 7px; width: 6px; height: 6px; opacity: .65; }
-.dock.is-floating[data-open="true"] .dock-resize { display: block; }
+.dock-resize { display: none; position: absolute; right: 2px; bottom: 2px; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.38); cursor: nwse-resize; touch-action: none; }
+.dock-resize::before, .dock-resize::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); }
+.dock-resize::after { right: 11px; bottom: 11px; width: 7px; height: 7px; opacity: .65; }
+.dock[data-open="true"] .dock-resize { display: block; }
+.dock-resize-left { left: 2px; right: auto; cursor: nesw-resize; }
+.dock-resize-left::before, .dock-resize-left::after { left: 6px; right: auto; border-left: 2px solid var(--ink-2); border-right: 0; }
+.dock-resize-left::after { left: 11px; right: auto; }
 .dock-reset { display: none; flex: none; margin: 0 14px 12px; padding: 7px 10px; border-radius: 10px; background: rgba(28,32,38,.06); color: var(--ink-2); font-size: 11px; }
 .dock-reset:hover { background: rgba(28,32,38,.12); }
 .dock.is-floating .dock-reset { display: block; }
 #paramDock.is-floating .dock-body { flex: 1 1 auto; }
+.canvas-move-handle { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 7; padding: 0; border: 0; border-radius: 16px; background: transparent; box-shadow: none; cursor: grab; touch-action: none; user-select: none; }
+.canvas-move-handle[data-drag="true"] { cursor: grabbing; }
+.canvas-move-handle:focus-visible { outline: 2px solid var(--identity); outline-offset: 2px; }
 .record-panel { position: fixed; z-index: 36; left: 20px; top: 80px; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - 100px); padding: 18px; border-radius: 24px; overflow-y: auto; }
 .record-panel[hidden] { display: none; }
 .record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
@@ -565,5 +574,6 @@ body[data-stage="lab"]:not([data-device="full"]) .toast { background: #eef0f5; c
   .dock[data-open="true"] { width: 100%; max-height: 40vh; }
   .dock[data-open="false"] { width: auto; }
   .dock.is-floating { width: auto; max-height: none; }
+  .canvas-move-handle { border-radius: 14px; }
   .record-panel { left: 12px; right: 12px; top: 64px; width: auto; max-height: calc(100dvh - 80px); }
 }

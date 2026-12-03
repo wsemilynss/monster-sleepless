@@ -93,6 +93,7 @@ const state = {
   roles: null, pending: null, rawPending: null, roleOverrides: {}, habitat: LS.samples[0].id, habitatName: LS.samples[0].name,
   weights: MODES.map((m, i) => i === 0 ? 1 : 0), strata: 0, halftone: 0,
   cam: {yaw: HOME.yaw, pitch: HOME.pitch, dist: HOME.dist, ty: HOME.yaw, tp: HOME.pitch, td: HOME.dist, pos: [0, 2, 8], basis: null, target: HOME.target},
+  pan: [0, 0, 0], deviceOffset: {x: 0, y: 0},
   events: [], growth: 0, lastInteract: 0, attn: {pos: [0, 3.1, -7], amt: 0, target: 0, goal: [0, 3.1, -7]},
   pet: {slots: [null, null, null, null], squash: 0, squashV: 0, mood: .6, lastTouch: 0, grab: null, center: [...PET_HOME], status: '清醒'},
   pointer: {x: 0, y: 0, inside: false, drag: null}, probe: {hex: '#FFFFFF', lch: null, rate: 0, history: [], at: 0},
@@ -113,7 +114,7 @@ function save() {
   save.t = setTimeout(() => {
     try {
       localStorage.setItem(STORE, JSON.stringify({spectrum: state.spectrum, params: state.params, loops: state.loops, mode: state.mode, material: state.material,
-        device: state.device, fogOn: state.fogOn, fibOn: state.fibOn, rhythm: {source: rhythm.source, bpm: rhythm.bpm, speed: rhythm.speed}, sample: {...sampler.lens, habitat: state.habitat}}));
+        device: state.device, deviceOffset: state.deviceOffset, fogOn: state.fogOn, fibOn: state.fibOn, rhythm: {source: rhythm.source, bpm: rhythm.bpm, speed: rhythm.speed}, sample: {...sampler.lens, habitat: state.habitat}}));
     } catch { /* 存储不可用时静默 */ }
   }, 400);
 }
@@ -127,6 +128,7 @@ function load() {
     if (MODES.some(m => m.id === d.mode)) { state.mode = d.mode; state.weights = MODES.map(m => m.id === d.mode ? 1 : 0); }
     if (MATERIALS.some(m => m.id === d.material)) state.material = d.material;
     if (DEVICES.some(x => x.id === d.device)) state.device = d.device;
+    if (Number.isFinite(d.deviceOffset?.x) && Number.isFinite(d.deviceOffset?.y)) state.deviceOffset = {x: d.deviceOffset.x, y: d.deviceOffset.y};
     if (typeof d.fogOn === 'boolean') state.fogOn = d.fogOn;
     if (typeof d.fibOn === 'boolean') state.fibOn = d.fibOn;
     if (d.rhythm && LS.rhythm.SOURCES[d.rhythm.source]) { rhythm.setSource(d.rhythm.source); rhythm.setBpm(d.rhythm.bpm); rhythm.speed = d.rhythm.speed || 1; }
@@ -317,14 +319,14 @@ function floatParamDock() {
   keepParamDockInside();
 }
 function bindParamDock() {
-  const d = $('#paramDock'), tab = d.querySelector('.dock-tab'), grip = $('#paramDockResize');
-  let move = null, resize = null, suppress = false;
-  tab.addEventListener('pointerdown', e => {
+  const d = $('#paramDock'), handle = $('#paramDockDrag'), tab = d.querySelector('.dock-tab');
+  let move = null, suppress = false;
+  handle.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     move = {x: e.clientX, y: e.clientY, left: 0, top: 0, moved: false};
-    tab.setPointerCapture(e.pointerId);
+    handle.setPointerCapture(e.pointerId);
   });
-  tab.addEventListener('pointermove', e => {
+  handle.addEventListener('pointermove', e => {
     if (!move) return;
     if (!move.moved && Math.hypot(e.clientX - move.x, e.clientY - move.y) < 4) return;
     if (!move.moved) {
@@ -335,28 +337,43 @@ function bindParamDock() {
     d.style.top = `${clamp(move.top + e.clientY - move.y, 8, Math.max(8, innerHeight - d.offsetHeight - 8))}px`;
   });
   const endMove = () => { if (move?.moved) { suppress = true; setTimeout(() => { suppress = false; }, 0); } move = null; };
-  tab.addEventListener('pointerup', endMove); tab.addEventListener('pointercancel', endMove);
+  handle.addEventListener('pointerup', endMove); handle.addEventListener('pointercancel', endMove);
   tab.addEventListener('click', e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  grip.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation(); floatParamDock();
-    resize = {x: e.clientX, y: e.clientY, w: d.offsetWidth, h: d.offsetHeight};
-    grip.setPointerCapture(e.pointerId);
-  });
-  grip.addEventListener('pointermove', e => {
-    if (!resize) return;
-    d.style.width = `${clamp(resize.w + e.clientX - resize.x, 220, Math.max(220, innerWidth - d.offsetLeft - 8))}px`;
-    d.style.height = `${clamp(resize.h + e.clientY - resize.y, 160, Math.max(160, innerHeight - d.offsetTop - 8))}px`;
-  });
-  const endResize = () => { resize = null; };
-  grip.addEventListener('pointerup', endResize); grip.addEventListener('pointercancel', endResize);
-  grip.addEventListener('keydown', e => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-    e.preventDefault(); floatParamDock();
-    const step = e.shiftKey ? 48 : 12;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') d.style.width = `${clamp(d.offsetWidth + (e.key === 'ArrowRight' ? step : -step), 220, innerWidth - d.offsetLeft - 8)}px`;
-    else d.style.height = `${clamp(d.offsetHeight + (e.key === 'ArrowDown' ? step : -step), 160, innerHeight - d.offsetTop - 8)}px`;
-  });
+  const bindResize = (grip, side) => {
+    let resize = null;
+    const apply = (w, h) => {
+      if (side === 'left') d.style.left = `${resize.left + resize.w - w}px`;
+      d.style.width = `${w}px`; d.style.height = `${h}px`;
+    };
+    grip.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation(); floatParamDock();
+      const r = d.getBoundingClientRect();
+      resize = {x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top};
+      grip.setPointerCapture(e.pointerId);
+    });
+    grip.addEventListener('pointermove', e => {
+      if (!resize) return;
+      const dx = e.clientX - resize.x, dy = e.clientY - resize.y;
+      const maxW = side === 'left' ? resize.left + resize.w - 8 : innerWidth - resize.left - 8;
+      const w = clamp(side === 'left' ? resize.w - dx : resize.w + dx, 220, Math.max(220, maxW));
+      const h = clamp(resize.h + dy, 160, Math.max(160, innerHeight - resize.top - 8));
+      apply(w, h);
+    });
+    const endResize = () => { resize = null; };
+    grip.addEventListener('pointerup', endResize); grip.addEventListener('pointercancel', endResize);
+    grip.addEventListener('keydown', e => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+      e.preventDefault(); floatParamDock();
+      const r = d.getBoundingClientRect(), step = e.shiftKey ? 48 : 12;
+      resize = {left: r.left, top: r.top, w: r.width, h: r.height};
+      const maxW = side === 'left' ? r.right - 8 : innerWidth - r.left - 8;
+      const w = e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? clamp(r.width + (e.key === 'ArrowRight' ? step : -step), 220, maxW) : r.width;
+      const h = e.key === 'ArrowUp' || e.key === 'ArrowDown' ? clamp(r.height + (e.key === 'ArrowDown' ? step : -step), 160, innerHeight - r.top - 8) : r.height;
+      apply(w, h); resize = null;
+    });
+  };
+  bindResize($('#paramDockResize'), 'right'); bindResize($('#paramDockResizeLeft'), 'left');
   $('#paramDockReset').addEventListener('click', () => {
     d.classList.remove('is-floating');
     ['left', 'top', 'width', 'height', 'maxHeight'].forEach(k => { d.style[k] = ''; });
@@ -415,7 +432,7 @@ function buildLab() {
   $('#snapBtn').addEventListener('click', () => snapSweetSpot());
   $$('.dock-tab').forEach(t => t.addEventListener('click', () => { const d = $(`#${t.dataset.dock}`); d.dataset.open = d.dataset.open === 'true' ? 'false' : 'true'; }));
   rhythm.onBeat = onBeat;
-  bindCanvas(); bindRibbon(); bindPlan();
+  bindCanvas(); bindCanvasMove(); bindRibbon(); bindPlan();
   window.addEventListener('resize', layoutDevice);
 }
 const stepFor = () => rhythm.bpm < 10 ? .2 : 2;
@@ -530,7 +547,7 @@ function syncRhythm() {
 }
 function togglePlay() { rhythm.playing = !rhythm.playing; syncRhythm(); }
 const modeOf = id => MODES.find(m => m.id === id);
-function setCam(cam) { Object.assign(state.cam, {ty: cam.yaw, tp: cam.pitch, td: cam.dist}); }
+function setCam(cam) { Object.assign(state.cam, {ty: cam.yaw, tp: cam.pitch, td: cam.dist}); state.pan = [0, 0, 0]; }
 function setMode(id) {
   state.mode = id;
   $$('.mode').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === id)));
@@ -578,17 +595,24 @@ function syncDeviceTheme() {
 }
 function setDevice(id) {
   if (window.innerWidth < 820 && id !== 'full') { toast('窄屏下仅支持全屏取景'); id = 'full'; }
+  if (state.device !== id) state.deviceOffset = {x: 0, y: 0};
   state.device = id;
   document.body.dataset.device = id;
   layoutDevice(); save();
 }
+function syncCanvasMoveHandle() {
+  const h = $('#canvasMoveHandle'), r = $('#labCanvas').getBoundingClientRect();
+  Object.assign(h.style, {left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px`, width: `${Math.max(140, Math.min(420, r.width * .42))}px`, height: `${Math.max(120, Math.min(320, r.height * .38))}px`});
+  const device = DEVICES.find(d => d.id === state.device);
+  h.setAttribute('aria-label', state.device === 'full' ? '拖动平移画布中心区域，双击复位' : `拖动移动${device?.name || '设备'}在画面中的位置，双击复位`);
+}
 function layoutDevice() {
   const cv = $('#labCanvas'), stage = $('#deviceStage'), dev = DEVICES.find(d => d.id === state.device);
   if (!dev || dev.id === 'full' || window.innerWidth < 820) {
-    state.device = 'full';
+    state.device = 'full'; state.deviceOffset = {x: 0, y: 0};
     cv.removeAttribute('style'); stage.hidden = true; document.body.dataset.device = 'full';
     $$('#deviceSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.device === 'full')));
-    syncDeviceTheme(); return;
+    syncCanvasMoveHandle(); syncDeviceTheme(); return;
   }
   document.body.dataset.device = dev.id;
   $$('#deviceSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.device === dev.id)));
@@ -596,14 +620,15 @@ function layoutDevice() {
   const area = {x: 120, y: 84, w: W - 120 - 340, h: H - 84 - 186};
   const [cw, ch] = dev.cm;
   const ppc = dev.id === 'phone' ? Math.min(area.h * .9 / ch, area.w * .55 / cw) : Math.min(area.w * .84 / cw, area.h * .92 / ch);
-  const dw = cw * ppc, dh = ch * ppc, dx = area.x + (area.w - dw) / 2, dy = area.y + (area.h - dh) * (dev.id === 'phone' ? .3 : .42);
+  const dw = cw * ppc, dh = ch * ppc, baseX = area.x + (area.w - dw) / 2, baseY = area.y + (area.h - dh) * (dev.id === 'phone' ? .3 : .42);
+  const dx = clamp(baseX + state.deviceOffset.x, 8, Math.max(8, W - dw - 8)), dy = clamp(baseY + state.deviceOffset.y, 8, Math.max(8, H - dh - 8));
+  state.deviceOffset = {x: dx - baseX, y: dy - baseY};
   const bz = dev.bezel * ppc;
   const scr = {x: dx + bz, y: dy + bz, w: dw - bz * 2, h: dh - bz * 2};
   Object.assign(cv.style, {left: `${scr.x}px`, top: `${scr.y}px`, width: `${scr.w}px`, height: `${scr.h}px`, borderRadius: `${dev.screenR * ppc}px`});
   stage.hidden = false;
   for (const el of $$('.device-glow, .device-bloom, .device-body', stage)) Object.assign(el.style, {left: `${dx}px`, top: `${dy}px`, width: `${dw}px`, height: `${dh}px`, borderRadius: `${dev.radius * ppc}px`});
-  applyScreenColor();
-  syncDeviceTheme();
+  syncCanvasMoveHandle(); applyScreenColor(); syncDeviceTheme();
 }
 function applyScreenColor() {
   if (state.device === 'full') return;
@@ -736,7 +761,7 @@ function updateCamera(dt) {
   c.ty = clamp(c.ty, -1.35, 1.35); c.tp = clamp(c.tp, m.pmin, m.pmax);
   c.yaw += (c.ty - c.yaw) * k; c.pitch += (c.tp - c.pitch) * k; c.dist += (c.td - c.dist) * k;
   const sum = state.weights.reduce((a, b) => a + b, 0) || 1;
-  const target = MODES.reduce((acc, mm, i) => v3.add(acc, v3.mul(mm.cam.target, state.weights[i] / sum)), [0, 0, 0]);
+  const target = v3.add(MODES.reduce((acc, mm, i) => v3.add(acc, v3.mul(mm.cam.target, state.weights[i] / sum)), [0, 0, 0]), state.pan);
   c.pos = keepInside(orbit(target, c.yaw, c.pitch, c.dist));
   c.target = target; c.basis = basis(c.pos, target);
 }
@@ -826,6 +851,49 @@ function updatePet(dt, now) {
   pet.center = v3.add(PET_HOME, v3.add(lean, [0, -(1 - pet.mood) * .35 + Math.max(0, -pet.squash) * .3, 0]));
 }
 
+function bindCanvasMove() {
+  const h = $('#canvasMoveHandle');
+  let drag = null;
+  const moveBy = (dx, dy) => {
+    if (state.device !== 'full') {
+      state.deviceOffset.x += dx; state.deviceOffset.y += dy;
+      layoutDevice(); save(); return;
+    }
+    const b = state.cam.basis; if (!b) return;
+    const scale = 2 * state.cam.dist * tanEff() / Math.max(1, $('#labCanvas').clientHeight);
+    state.pan = v3.add(state.pan, v3.add(v3.mul(b.r, -dx * scale), v3.mul(b.u, dy * scale)));
+    const length = v3.len(state.pan); if (length > 8) state.pan = v3.mul(state.pan, 8 / length);
+  };
+  h.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); drag = {x: e.clientX, y: e.clientY, moved: false};
+    h.setPointerCapture(e.pointerId); h.dataset.drag = 'true';
+  });
+  h.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.hypot(dx, dy) > 2) drag.moved = true;
+    moveBy(dx, dy); drag.x = e.clientX; drag.y = e.clientY;
+  });
+  const end = e => {
+    if (drag && !drag.moved && e.type === 'pointerup' && state.cam.basis) {
+      const r = $('#labCanvas').getBoundingClientRect(); respond(pick(e.clientX - r.left, e.clientY - r.top));
+    }
+    drag = null; delete h.dataset.drag;
+  };
+  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
+  h.addEventListener('dblclick', e => {
+    e.preventDefault();
+    if (state.device === 'full') state.pan = [0, 0, 0];
+    else { state.deviceOffset = {x: 0, y: 0}; layoutDevice(); save(); }
+    toast(state.device === 'full' ? '画布平移位置已复位' : '设备位置已复位');
+  });
+  h.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    moveBy(e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0, e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0);
+  });
+}
 /* ---------- 画布交互：光源 > 光宠 > 旋转 / 回应 ---------- */
 function bindCanvas() {
   const cv = $('#labCanvas');
@@ -1029,10 +1097,10 @@ function exportJson() {
     spectrum: {name: state.spectrum.name, source: state.spectrum.source, stops: state.spectrum.stops.map(s => ({name: s.name, u: +s.u.toFixed(4), hex: s.hex, oklch: {L: +s.color.L.toFixed(4), C: +s.color.C.toFixed(4), h: +s.color.h.toFixed(2)}}))},
     roles: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, {label: v.label, question: v.question, hex: v.hex, u: +v.u.toFixed(4)}])),
     roleOverrides: state.roleOverrides,
-    form: state.mode, material: state.material, device: state.device, fog: state.fogOn, fiber: state.fibOn,
+    form: state.mode, material: state.material, device: state.device, deviceOffset: {...state.deviceOffset}, fog: state.fogOn, fiber: state.fibOn,
     stage: state.stage, params: state.params, loops: state.loops,
     weights: state.weights, strata: state.strata, halftone: state.halftone, fogEff: state.fogEff, fibEff: state.fibEff,
-    camera: {yaw: c.yaw, pitch: c.pitch, dist: c.dist, ty: c.ty, tp: c.tp, td: c.td},
+    camera: {yaw: c.yaw, pitch: c.pitch, dist: c.dist, ty: c.ty, tp: c.tp, td: c.td, pan: [...state.pan]},
     rhythm: {source: rhythm.source, rate: rhythm.bpm, unit: LS.rhythm.SOURCES[rhythm.source].unit, speed: rhythm.speed, playing: rhythm.playing, time: rhythm.time, phase: rhythm.phase, history: rhythm.history, hierarchy: '脉 ⊂ 息 ⊂ 潮'},
     sample: {habitat: state.habitat, habitatName: state.habitatName, lens: {...sampler.lens}, image: state.habitat === 'upload' && sampler.source?.src?.startsWith('data:') ? sampler.source.src : null},
     events: state.events.map(e => ({pos: [...e.pos], start: e.start})), growth: state.growth,
@@ -1079,6 +1147,7 @@ function importJson(file) {
         sampler.setSource(img);
       } else selectHabitat(LS.samples.some(s => s.id === state.habitat) ? state.habitat : LS.samples[0].id);
       if (d.camera) for (const k of ['yaw', 'pitch', 'dist', 'ty', 'tp', 'td']) if (Number.isFinite(d.camera[k])) state.cam[k] = d.camera[k];
+      if (Array.isArray(d.camera?.pan) && d.camera.pan.length === 3) state.pan = [...d.camera.pan]; else state.pan = [0, 0, 0];
       state.events = (d.events || []).filter(e => Array.isArray(e.pos) && e.pos.length === 3 && Number.isFinite(e.start)).map(e => ({pos: [...e.pos], start: e.start}));
       if (Number.isFinite(d.growth)) state.growth = d.growth;
       if (d.attention) Object.assign(state.attn, d.attention);
@@ -1093,7 +1162,9 @@ function importJson(file) {
       for (const k of ['strata', 'halftone', 'fogEff', 'fibEff']) if (Number.isFinite(d[k])) state[k] = d[k];
       applySpectrum(); syncParams(); syncRhythm(); syncSampleControls();
       for (const k of RANGE_PARAMS.keys()) renderLoopEditor(k, true);
+      state.deviceOffset = {x: 0, y: 0};
       if (DEVICES.some(x => x.id === d.device)) setDevice(d.device);
+      if (Number.isFinite(d.deviceOffset?.x) && Number.isFinite(d.deviceOffset?.y)) { state.deviceOffset = {x: d.deviceOffset.x, y: d.deviceOffset.y}; layoutDevice(); }
       if (d.stage === 'sample') goSample(); else goLab();
       toast(`已完整恢复「${state.spectrum.name}」`);
     } catch (err) { toast(`导入失败：${err.message}`); }

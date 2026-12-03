@@ -102,13 +102,15 @@
     <button id="snapBtn" class="ghost small">回到视点 <kbd>V</kbd></button>
   </div>
   <span id="probeRing" class="probe-ring" aria-hidden="true"></span>
+  <button id="canvasMoveHandle" class="canvas-move-handle" type="button" aria-label="拖动平移中心区域，双击复位"></button>
 
   <div class="dock-col">
   <aside id="paramDock" class="glass dock dock-param" data-open="true" aria-label="参数">
-    <button class="dock-tab" data-dock="paramDock"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button>
+    <div class="dock-head" id="paramDockDrag" title="按住并拖动以移动参数栏"><span class="dock-drag-grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><button class="dock-tab" data-dock="paramDock"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button></div>
     <div class="dock-body" id="paramBody"></div>
     <button id="paramDockReset" class="dock-reset" type="button">恢复默认位置与大小</button>
-    <span id="paramDockResize" class="dock-resize" role="separator" tabindex="0" aria-label="拖动调整参数栏大小，方向键微调"></span>
+    <span id="paramDockResize" class="dock-resize" role="separator" tabindex="0" aria-label="向右拖动加宽，上下拖动调整高度，方向键微调"></span>
+    <span id="paramDockResizeLeft" class="dock-resize dock-resize-left" role="separator" tabindex="0" aria-label="向左拖动加宽，上下拖动调整高度，方向键微调"></span>
   </aside>
 
   <aside id="dataDock" class="glass dock dock-data" data-open="true" aria-label="实时数据">
@@ -152,7 +154,7 @@
       <div class="clock"><b id="clockVal">00:00</b><small id="lifeVal"></small></div>
     </div>
   </footer>
-  <p class="hint lab-hint" id="labHint">拖动旋转视角 · 滚轮推近 · 单击让光回应 · 1–5 光的形态 · F 雾 · G 导光丝 · D 取景 · 拖动光球移动光源</p>
+  <p class="hint lab-hint" id="labHint">拖动旋转视角 · 中央区域拖动平移 · 滚轮推近 · 单击让光回应 · 1–5 光的形态 · F 雾 · G 导光丝 · D 取景 · 拖动光球移动光源</p>
   <div class="no-webgl-note glass">当前浏览器不支持 WebGL2，光空间无法渲染。请使用新版 Chrome / Edge。</div>
   <div class="lab-loading" aria-live="polite"><i></i><span>光空间生成中 · 首次编译着色器约需数秒</span></div>
 </section>
@@ -221,10 +223,10 @@
   <div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>两步完成一次光谱实验</h2></div><button class="icon" data-close aria-label="关闭">×</button></div>
   <ol class="guide">
     <li><b>01 取样</b>：选择一张作品（敦煌壁画 / 插画 / 中国画 / 肌理 / 荷花 / 实拍）或上传照片，选择十种导光介质之一（磨砂、乳白、棱镜、长虹、菲涅尔、水波、二向色、光纤、反光镜、凸面镜），拖动、缩放取样窗。右侧实时显示按感知折点提取的光谱与五层角色，点击角色色块可调整颜色。</li>
-    <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；天之渊里上下拖动可以抬头看光井深处；光宠可以直接按住表面揉捏。</li>
-    <li>顶部「取景」切换全屏 / 手机 / 平板；手机与平板采用暗色环境，屏幕光会晕染周围环境，回到全屏恢复浅色。「雾」打开看见光的立体形态，关闭回到错觉逻辑。「导光丝」在空间里悬挂层层透明纤维，丝只在穿过光的截面处发亮——转动视角时，光形被切成不同纵深的切片，沿丝滑动、游离漂浮（参照杨淞《光纤维传导》）。光源可在空间中直接拖动光球，或在「空间」参数的平面图里拖动。</li>
+    <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；鼠标移入画布中央会变为抓取指针，按住即可平移，双击复位；天之渊里上下拖动可以抬头看光井深处；光宠可以直接按住表面揉捏。</li>
+    <li>顶部「取景」切换全屏 / 手机 / 平板；手机与平板采用暗色环境，屏幕光会晕染周围环境，回到全屏恢复浅色；拖动设备屏幕中央区域可移动设备在画面中的位置，双击复位。「雾」打开看见光的立体形态，关闭回到错觉逻辑。「导光丝」在空间里悬挂层层透明纤维，丝只在穿过光的截面处发亮——转动视角时，光形被切成不同纵深的切片，沿丝滑动、游离漂浮（参照杨淞《光纤维传导》）。光源可在空间中直接拖动光球，或在「空间」参数的平面图里拖动。</li>
     <li>底部生命条是唯一的节拍源：脉 → 回应，息 → 光体呼吸，潮 → 光谱迁移。任一滑杆右侧的 ↻ 或数值可开启「参数循环」，让这一段参数随拍往复，也可随时退出。</li>
-    <li>参数与实时数据都可以折叠；拖动参数栏标题可移动，拖动右下角可调整大小，「恢复默认位置与大小」可复位。手机与平板窄屏默认收起面板，减少对光空间的遮挡。按 H 进入沉浸观看，只留下光。</li>
+    <li>参数与实时数据都可以折叠；按住参数栏标题带或六点手柄可移动，拖动左下角可向左加宽，拖动右下角可向右加宽或增加高度，「恢复默认位置与大小」可复位。手机与平板窄屏默认收起面板，减少对光空间的遮挡。按 H 进入沉浸观看，只留下光。</li>
     <li>「导出 → 录制 MP4 视频」会在内部录制光空间画布：在预览上拖动即可框选区域，默认录制全部画面，停止后自动下载 MP4。「完整效果 JSON」保存光谱、参数、视角、节拍、取样设置、回应痕迹与光宠状态，之后可通过导入完整恢复；上传图片也会内嵌在文件中。</li>
   </ol>
   <div class="shortcuts"><span><kbd>1</kbd>–<kbd>5</kbd> 光的形态</span><span><kbd>F</kbd> 雾</span><span><kbd>G</kbd> 导光丝</span><span><kbd>D</kbd> 取景</span><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 打拍</span><span><kbd>V</kbd> 回到视点</span><span><kbd>R</kbd> 复位视角</span><span><kbd>H</kbd> 沉浸</span></div>
