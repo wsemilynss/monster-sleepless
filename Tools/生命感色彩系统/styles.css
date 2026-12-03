@@ -42,7 +42,7 @@ small { color: var(--ink-3); }
 #sampleCanvas { z-index: 1; outline: none; }
 #labCanvas { z-index: 0; cursor: grab; }
 #labCanvas[data-drag] { cursor: grabbing; }
-.stage-ui { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+.stage-ui { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
 .stage-ui > * { pointer-events: auto; }
 body[data-stage="sample"] #labCanvas { visibility: hidden; }
 body[data-stage="sample"] #labUI, body[data-stage="lab"] #sampleUI { display: none; }
@@ -367,6 +367,8 @@ body[data-fog="off"] .fog-range { opacity: .4; }
 .device-stage { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
 .device-stage[hidden] { display: none; }
 body:not([data-device="full"])[data-stage="lab"] { background: radial-gradient(ellipse at 42% 46%, #1b1c23 0%, #101116 58%, #090a0d 100%); }
+body:not([data-device="full"])[data-stage="lab"] .device-stage { pointer-events: auto; cursor: grab; touch-action: none; }
+body:not([data-device="full"])[data-stage="lab"] .device-stage[data-drag="true"] { cursor: grabbing; }
 body:not([data-device="full"]) #labCanvas { z-index: 3; inset: auto; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 0 24px -8px var(--screen, #fff); }
 body[data-stage="sample"] .device-stage { display: none; }
 .device-glow, .device-bloom, .device-body { position: absolute; }
@@ -532,27 +534,30 @@ body[data-stage="lab"]:not([data-device="full"]) .toast { background: #eef0f5; c
   .top-actions { gap: 4px; }
 }
 
-#paramDock .dock-head { display: flex; align-items: center; gap: 3px; padding-left: 10px; cursor: grab; touch-action: none; user-select: none; }
-#paramDock .dock-head:active { cursor: grabbing; }
+.float-drag-handle { cursor: grab; touch-action: none; user-select: none; }
+.float-drag-handle:active { cursor: grabbing; }
+#paramDock .dock-head { display: flex; align-items: center; }
 #paramDock .dock-tab { flex: 1; cursor: pointer; }
-.dock-drag-grip { flex: none; width: 14px; display: grid; grid-template-columns: repeat(2, 4px); gap: 3px; opacity: .62; }
-.dock-drag-grip i { width: 4px; height: 4px; border-radius: 50%; background: var(--ink-2); }
 .dock.is-floating { position: fixed; right: auto; bottom: auto; z-index: 24; flex: none; align-self: auto; max-height: none; }
-.dock-resize { display: none; position: absolute; right: 2px; bottom: 2px; width: 32px; height: 32px; border-radius: 50%; background: rgba(255,255,255,.38); cursor: nwse-resize; touch-action: none; }
-.dock-resize::before, .dock-resize::after { content: ""; position: absolute; right: 6px; bottom: 6px; width: 12px; height: 12px; border-right: 2px solid var(--ink-2); border-bottom: 2px solid var(--ink-2); }
-.dock-resize::after { right: 11px; bottom: 11px; width: 7px; height: 7px; opacity: .65; }
-.dock[data-open="true"] .dock-resize { display: block; }
-.dock-resize-left { left: 2px; right: auto; cursor: nesw-resize; }
-.dock-resize-left::before, .dock-resize-left::after { left: 6px; right: auto; border-left: 2px solid var(--ink-2); border-right: 0; }
-.dock-resize-left::after { left: 11px; right: auto; }
+.ui-floating { position: fixed; right: auto; bottom: auto; max-height: none; transform: none; transition: none; }
+.ui-floating.view-meter { transition: none; }
+.ui-floating:not(.dock) { overflow: auto; }
+.panel-resize { position: absolute; z-index: 30; display: block; background: transparent; touch-action: none; }
+.panel-resize-left, .panel-resize-right { top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.panel-resize-left { left: 0; }
+.panel-resize-right { right: 0; }
+.panel-resize-bottom { left: 0; right: 0; bottom: 0; height: 12px; cursor: ns-resize; }
+.dock .panel-resize { display: none; }
+.dock[data-open="true"] .panel-resize { display: block; }
 .dock-reset { display: none; flex: none; margin: 0 14px 12px; padding: 7px 10px; border-radius: 10px; background: rgba(28,32,38,.06); color: var(--ink-2); font-size: 11px; }
 .dock-reset:hover { background: rgba(28,32,38,.12); }
 .dock.is-floating .dock-reset { display: block; }
-#paramDock.is-floating .dock-body { flex: 1 1 auto; }
+#paramDock.is-floating .dock-body, #dataDock.is-floating .dock-body { flex: 1 1 auto; }
 .canvas-move-handle { position: fixed; left: 50%; top: 50%; transform: translate(-50%,-50%); z-index: 7; padding: 0; border: 0; border-radius: 16px; background: transparent; box-shadow: none; cursor: grab; touch-action: none; user-select: none; }
 .canvas-move-handle[data-drag="true"] { cursor: grabbing; }
 .canvas-move-handle:focus-visible { outline: 2px solid var(--identity); outline-offset: 2px; }
-.record-panel { position: fixed; z-index: 36; left: 20px; top: 80px; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - 100px); padding: 18px; border-radius: 24px; overflow-y: auto; }
+#labUI > .dock-col, #labUI > .rail, #labUI > .top-tools, #labUI > .lifebar, #labUI > .view-meter { z-index: 10; }
+.record-panel { position: fixed; z-index: 60; left: 20px; top: 80px; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - 100px); padding: 18px; border-radius: 24px; overflow-y: auto; }
 .record-panel[hidden] { display: none; }
 .record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .record-head h2 { margin: 0 0 12px; font-size: 19px; }

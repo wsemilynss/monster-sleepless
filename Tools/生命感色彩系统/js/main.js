@@ -302,27 +302,44 @@ function goSample() { if (videoRecorder?.active) { toast('请先停止录制再�
 function updateStepper() { $$('.step').forEach(s => s.setAttribute('aria-current', s.dataset.goto === state.stage ? 'step' : 'false')); }
 
 /* ---------- 02 实验：界面 ---------- */
-function keepParamDockInside() {
-  const d = $('#paramDock');
-  if (!d.classList.contains('is-floating')) return;
-  const w = Math.min(d.offsetWidth, innerWidth - 16), h = Math.min(d.offsetHeight, innerHeight - 16);
-  const x = clamp(parseFloat(d.style.left) || 0, 8, Math.max(8, innerWidth - w - 8));
-  const y = clamp(parseFloat(d.style.top) || 0, 8, Math.max(8, innerHeight - h - 8));
-  Object.assign(d.style, {left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`});
+let floatingZ = 40;
+function keepFloatingInside(el) {
+  if (!el?.classList.contains('is-floating')) return;
+  const w = Math.min(el.offsetWidth, innerWidth - 16), h = Math.min(el.offsetHeight, innerHeight - 16);
+  const x = clamp(parseFloat(el.style.left) || 0, 8, Math.max(8, innerWidth - w - 8));
+  const y = clamp(parseFloat(el.style.top) || 0, 8, Math.max(8, innerHeight - h - 8));
+  Object.assign(el.style, {left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`});
 }
-function floatParamDock() {
-  const d = $('#paramDock');
-  if (d.classList.contains('is-floating')) return;
-  const r = d.getBoundingClientRect(), wasOpen = d.dataset.open === 'true';
-  d.classList.add('is-floating'); d.dataset.open = 'true';
-  Object.assign(d.style, {left: `${r.left}px`, top: `${r.top}px`, width: `${Math.max(240, r.width)}px`, height: `${wasOpen ? r.height : Math.min(420, innerHeight * .6)}px`, maxHeight: 'none'});
-  keepParamDockInside();
+function floatPanel(el) {
+  if (!el.classList.contains('is-floating')) {
+    const r = el.getBoundingClientRect(), closed = el.classList.contains('dock') && el.dataset.open !== 'true';
+    el.classList.add('is-floating', 'ui-floating');
+    Object.assign(el.style, {left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${closed ? Math.min(420, innerHeight * .6) : r.height}px`, right: 'auto', bottom: 'auto', maxHeight: 'none', transform: 'none', margin: '0'});
+  }
+  el.style.zIndex = String(++floatingZ); keepFloatingInside(el);
 }
-function bindParamDock() {
-  const d = $('#paramDock'), handle = $('#paramDockDrag'), tab = d.querySelector('.dock-tab');
+function resetFloatingPanel(el) {
+  el.classList.remove('is-floating', 'ui-floating');
+  ['left', 'top', 'width', 'height', 'right', 'bottom', 'maxHeight', 'transform', 'margin', 'zIndex'].forEach(k => { el.style[k] = ''; });
+  if (el.classList.contains('dock')) el.dataset.open = String(innerWidth > 820);
+}
+function bindFloatingPanel(el, handle) {
+  if (!el || !handle) return;
+  const minW = el.classList.contains('dock') ? 220 : 180, minH = el.classList.contains('dock') || el.classList.contains('panel') ? 160 : 40;
+  handle.classList.add('float-drag-handle');
+  const makeGrip = (side, id) => {
+    let grip = id ? $(`#${id}`) : null;
+    if (!grip) { grip = document.createElement('span'); el.appendChild(grip); }
+    grip.classList.add('panel-resize', `panel-resize-${side}`);
+    grip.setAttribute('role', 'separator'); grip.tabIndex = 0;
+    grip.setAttribute('aria-label', `${side === 'bottom' ? '下边缘拖动调整高度' : `${side === 'left' ? '左' : '右'}边缘拖动调整宽度`}，方向键微调`);
+    return grip;
+  };
+  const ids = el.id === 'paramDock' ? {left: 'paramDockResizeLeft', right: 'paramDockResize', bottom: 'paramDockResizeBottom'} : {};
+  const grips = {left: makeGrip('left', ids.left), right: makeGrip('right', ids.right), bottom: makeGrip('bottom', ids.bottom)};
   let move = null, suppress = false;
   handle.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target.closest('input, select, textarea')) return;
     move = {x: e.clientX, y: e.clientY, left: 0, top: 0, moved: false};
     handle.setPointerCapture(e.pointerId);
   });
@@ -330,25 +347,27 @@ function bindParamDock() {
     if (!move) return;
     if (!move.moved && Math.hypot(e.clientX - move.x, e.clientY - move.y) < 4) return;
     if (!move.moved) {
-      floatParamDock();
-      const r = d.getBoundingClientRect(); move.left = r.left; move.top = r.top; move.moved = true;
+      floatPanel(el); if (el.classList.contains('dock')) el.dataset.open = 'true';
+      const r = el.getBoundingClientRect(); move.left = r.left; move.top = r.top; move.moved = true;
     }
-    d.style.left = `${clamp(move.left + e.clientX - move.x, 8, Math.max(8, innerWidth - d.offsetWidth - 8))}px`;
-    d.style.top = `${clamp(move.top + e.clientY - move.y, 8, Math.max(8, innerHeight - d.offsetHeight - 8))}px`;
+    el.style.left = `${clamp(move.left + e.clientX - move.x, 8, Math.max(8, innerWidth - el.offsetWidth - 8))}px`;
+    el.style.top = `${clamp(move.top + e.clientY - move.y, 8, Math.max(8, innerHeight - el.offsetHeight - 8))}px`;
   });
   const endMove = () => { if (move?.moved) { suppress = true; setTimeout(() => { suppress = false; }, 0); } move = null; };
   handle.addEventListener('pointerup', endMove); handle.addEventListener('pointercancel', endMove);
-  tab.addEventListener('click', e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  handle.addEventListener('click', e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  handle.addEventListener('dblclick', e => { if (e.altKey) { e.preventDefault(); e.stopPropagation(); resetFloatingPanel(el); } });
   const bindResize = (grip, side) => {
     let resize = null;
     const apply = (w, h) => {
-      if (side === 'left') d.style.left = `${resize.left + resize.w - w}px`;
-      d.style.width = `${w}px`; d.style.height = `${h}px`;
+      if (side === 'left') el.style.left = `${resize.left + resize.w - w}px`;
+      el.style.width = `${w}px`; el.style.height = `${h}px`;
     };
     grip.addEventListener('pointerdown', e => {
       if (e.button !== 0) return;
-      e.preventDefault(); e.stopPropagation(); floatParamDock();
-      const r = d.getBoundingClientRect();
+      e.preventDefault(); e.stopPropagation(); floatPanel(el);
+      if (el.classList.contains('dock')) el.dataset.open = 'true';
+      const r = el.getBoundingClientRect();
       resize = {x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top};
       grip.setPointerCapture(e.pointerId);
     });
@@ -356,30 +375,41 @@ function bindParamDock() {
       if (!resize) return;
       const dx = e.clientX - resize.x, dy = e.clientY - resize.y;
       const maxW = side === 'left' ? resize.left + resize.w - 8 : innerWidth - resize.left - 8;
-      const w = clamp(side === 'left' ? resize.w - dx : resize.w + dx, 220, Math.max(220, maxW));
-      const h = clamp(resize.h + dy, 160, Math.max(160, innerHeight - resize.top - 8));
+      const w = side === 'bottom' ? resize.w : clamp(side === 'left' ? resize.w - dx : resize.w + dx, minW, Math.max(minW, maxW));
+      const h = side === 'bottom' ? clamp(resize.h + dy, minH, Math.max(minH, innerHeight - resize.top - 8)) : resize.h;
       apply(w, h);
     });
     const endResize = () => { resize = null; };
     grip.addEventListener('pointerup', endResize); grip.addEventListener('pointercancel', endResize);
     grip.addEventListener('keydown', e => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-      e.preventDefault(); floatParamDock();
-      const r = d.getBoundingClientRect(), step = e.shiftKey ? 48 : 12;
+      if ((side === 'bottom' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) || (side !== 'bottom' && ['ArrowUp', 'ArrowDown'].includes(e.key))) return;
+      e.preventDefault(); floatPanel(el);
+      const r = el.getBoundingClientRect(), step = e.shiftKey ? 48 : 12;
       resize = {left: r.left, top: r.top, w: r.width, h: r.height};
       const maxW = side === 'left' ? r.right - 8 : innerWidth - r.left - 8;
-      const w = e.key === 'ArrowLeft' || e.key === 'ArrowRight' ? clamp(r.width + (e.key === 'ArrowRight' ? step : -step), 220, maxW) : r.width;
-      const h = e.key === 'ArrowUp' || e.key === 'ArrowDown' ? clamp(r.height + (e.key === 'ArrowDown' ? step : -step), 160, innerHeight - r.top - 8) : r.height;
+      const w = side !== 'bottom' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? clamp(r.width + (e.key === 'ArrowRight' ? step : -step), minW, maxW) : r.width;
+      const h = side === 'bottom' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') ? clamp(r.height + (e.key === 'ArrowDown' ? step : -step), minH, innerHeight - r.top - 8) : r.height;
       apply(w, h); resize = null;
     });
   };
-  bindResize($('#paramDockResize'), 'right'); bindResize($('#paramDockResizeLeft'), 'left');
-  $('#paramDockReset').addEventListener('click', () => {
-    d.classList.remove('is-floating');
-    ['left', 'top', 'width', 'height', 'maxHeight'].forEach(k => { d.style[k] = ''; });
-    d.dataset.open = String(innerWidth > 820);
-  });
-  window.addEventListener('resize', keepParamDockInside);
+  bindResize(grips.left, 'left'); bindResize(grips.right, 'right'); bindResize(grips.bottom, 'bottom');
+  window.addEventListener('resize', () => keepFloatingInside(el));
+}
+function bindParamDock() {
+  bindFloatingPanel($('#paramDock'), $('#paramDockDrag'));
+  $('#paramDockReset').addEventListener('click', () => resetFloatingPanel($('#paramDock')));
+}
+function bindFloatingPanels() {
+  bindFloatingPanel($('#dataDock'), $('#dataDock .dock-tab'));
+  bindFloatingPanel($('#modeRail'), $('#modeRail'));
+  bindFloatingPanel($('#materialBar'), $('#materialBar'));
+  bindFloatingPanel($('.view-bar'), $('.view-bar'));
+  bindFloatingPanel($('#viewMeter'), $('#viewMeter'));
+  bindFloatingPanel($('.lifebar'), $('.lifebar .ribbon-head'));
+  bindFloatingPanel($('#recordPanel'), $('#recordPanel .record-head'));
+  bindFloatingPanel($('.sample-left'), $('.sample-left > .eyebrow'));
+  bindFloatingPanel($('.sample-right'), $('.sample-right > .eyebrow'));
 }
 function buildLab() {
   bindParamDock();
@@ -431,8 +461,8 @@ function buildLab() {
   $('#bpmUp').addEventListener('click', () => { rhythm.setBpm(rhythm.bpm + stepFor()); syncRhythm(); save(); });
   $('#snapBtn').addEventListener('click', () => snapSweetSpot());
   $$('.dock-tab').forEach(t => t.addEventListener('click', () => { const d = $(`#${t.dataset.dock}`); d.dataset.open = d.dataset.open === 'true' ? 'false' : 'true'; }));
-  rhythm.onBeat = onBeat;
-  bindCanvas(); bindCanvasMove(); bindRibbon(); bindPlan();
+  rhythm.onBeat = onBeat; bindFloatingPanels();
+  bindCanvas(); bindCanvasMove(); bindDeviceBackground(); bindRibbon(); bindPlan();
   window.addEventListener('resize', layoutDevice);
 }
 const stepFor = () => rhythm.bpm < 10 ? .2 : 2;
@@ -602,9 +632,8 @@ function setDevice(id) {
 }
 function syncCanvasMoveHandle() {
   const h = $('#canvasMoveHandle'), r = $('#labCanvas').getBoundingClientRect();
-  Object.assign(h.style, {left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px`, width: `${Math.max(140, Math.min(420, r.width * .42))}px`, height: `${Math.max(120, Math.min(320, r.height * .38))}px`});
-  const device = DEVICES.find(d => d.id === state.device);
-  h.setAttribute('aria-label', state.device === 'full' ? '拖动平移画布中心区域，双击复位' : `拖动移动${device?.name || '设备'}在画面中的位置，双击复位`);
+  Object.assign(h.style, {left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px`, width: `${r.width * .5}px`, height: `${r.height * .5}px`});
+  h.setAttribute('aria-label', '拖动平移内部画面的中心区域，双击复位');
 }
 function layoutDevice() {
   const cv = $('#labCanvas'), stage = $('#deviceStage'), dev = DEVICES.find(d => d.id === state.device);
@@ -855,10 +884,6 @@ function bindCanvasMove() {
   const h = $('#canvasMoveHandle');
   let drag = null;
   const moveBy = (dx, dy) => {
-    if (state.device !== 'full') {
-      state.deviceOffset.x += dx; state.deviceOffset.y += dy;
-      layoutDevice(); save(); return;
-    }
     const b = state.cam.basis; if (!b) return;
     const scale = 2 * state.cam.dist * tanEff() / Math.max(1, $('#labCanvas').clientHeight);
     state.pan = v3.add(state.pan, v3.add(v3.mul(b.r, -dx * scale), v3.mul(b.u, dy * scale)));
@@ -882,16 +907,31 @@ function bindCanvasMove() {
     drag = null; delete h.dataset.drag;
   };
   h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
-  h.addEventListener('dblclick', e => {
-    e.preventDefault();
-    if (state.device === 'full') state.pan = [0, 0, 0];
-    else { state.deviceOffset = {x: 0, y: 0}; layoutDevice(); save(); }
-    toast(state.device === 'full' ? '画布平移位置已复位' : '设备位置已复位');
-  });
+  h.addEventListener('dblclick', e => { e.preventDefault(); state.pan = [0, 0, 0]; toast('画面平移位置已复位'); });
   h.addEventListener('keydown', e => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
     moveBy(e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0, e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0);
+  });
+}
+function bindDeviceBackground() {
+  const stage = $('#deviceStage');
+  let drag = null;
+  stage.addEventListener('pointerdown', e => {
+    if (state.device === 'full' || e.button !== 0) return;
+    e.preventDefault(); drag = {x: e.clientX, y: e.clientY};
+    stage.setPointerCapture(e.pointerId); stage.dataset.drag = 'true';
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!drag || state.device === 'full') return;
+    state.deviceOffset.x += e.clientX - drag.x; state.deviceOffset.y += e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY; layoutDevice(); save();
+  });
+  const end = () => { drag = null; delete stage.dataset.drag; };
+  stage.addEventListener('pointerup', end); stage.addEventListener('pointercancel', end);
+  stage.addEventListener('dblclick', e => {
+    if (state.device === 'full') return;
+    e.preventDefault(); state.deviceOffset = {x: 0, y: 0}; layoutDevice(); save(); toast('设备位置已复位');
   });
 }
 /* ---------- 画布交互：光源 > 光宠 > 旋转 / 回应 ---------- */
