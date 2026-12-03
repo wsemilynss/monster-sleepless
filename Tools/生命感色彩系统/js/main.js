@@ -302,117 +302,7 @@ function goSample() { if (videoRecorder?.active) { toast('请先停止录制再�
 function updateStepper() { $$('.step').forEach(s => s.setAttribute('aria-current', s.dataset.goto === state.stage ? 'step' : 'false')); }
 
 /* ---------- 02 实验：界面 ---------- */
-let floatingZ = 40;
-function keepFloatingInside(el) {
-  if (!el?.classList.contains('is-floating')) return;
-  const w = Math.min(el.offsetWidth, innerWidth - 16), h = Math.min(el.offsetHeight, innerHeight - 16);
-  const x = clamp(parseFloat(el.style.left) || 0, 8, Math.max(8, innerWidth - w - 8));
-  const y = clamp(parseFloat(el.style.top) || 0, 8, Math.max(8, innerHeight - h - 8));
-  Object.assign(el.style, {left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`});
-}
-function floatPanel(el) {
-  if (!el.classList.contains('is-floating')) {
-    const r = el.getBoundingClientRect(), closed = el.classList.contains('dock') && el.dataset.open !== 'true';
-    el.classList.add('is-floating', 'ui-floating');
-    Object.assign(el.style, {left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${closed ? Math.min(420, innerHeight * .6) : r.height}px`, right: 'auto', bottom: 'auto', maxHeight: 'none', transform: 'none', margin: '0'});
-  }
-  el.style.zIndex = String(++floatingZ); keepFloatingInside(el);
-}
-function resetFloatingPanel(el) {
-  el.classList.remove('is-floating', 'ui-floating');
-  ['left', 'top', 'width', 'height', 'right', 'bottom', 'maxHeight', 'transform', 'margin', 'zIndex'].forEach(k => { el.style[k] = ''; });
-  if (el.classList.contains('dock')) el.dataset.open = String(innerWidth > 820);
-}
-function bindFloatingPanel(el, handle) {
-  if (!el || !handle) return;
-  const minW = el.classList.contains('dock') ? 220 : 180, minH = el.classList.contains('dock') || el.classList.contains('panel') ? 160 : 40;
-  handle.classList.add('float-drag-handle');
-  const makeGrip = (side, id) => {
-    let grip = id ? $(`#${id}`) : null;
-    if (!grip) { grip = document.createElement('span'); el.appendChild(grip); }
-    grip.classList.add('panel-resize', `panel-resize-${side}`);
-    grip.setAttribute('role', 'separator'); grip.tabIndex = 0;
-    grip.setAttribute('aria-label', `${side === 'bottom' ? '下边缘拖动调整高度' : `${side === 'left' ? '左' : '右'}边缘拖动调整宽度`}，方向键微调`);
-    return grip;
-  };
-  const ids = el.id === 'paramDock' ? {left: 'paramDockResizeLeft', right: 'paramDockResize', bottom: 'paramDockResizeBottom'} : {};
-  const grips = {left: makeGrip('left', ids.left), right: makeGrip('right', ids.right), bottom: makeGrip('bottom', ids.bottom)};
-  let move = null, suppress = false;
-  handle.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('input, select, textarea')) return;
-    move = {x: e.clientX, y: e.clientY, left: 0, top: 0, moved: false};
-    handle.setPointerCapture(e.pointerId);
-  });
-  handle.addEventListener('pointermove', e => {
-    if (!move) return;
-    if (!move.moved && Math.hypot(e.clientX - move.x, e.clientY - move.y) < 4) return;
-    if (!move.moved) {
-      floatPanel(el); if (el.classList.contains('dock')) el.dataset.open = 'true';
-      const r = el.getBoundingClientRect(); move.left = r.left; move.top = r.top; move.moved = true;
-    }
-    el.style.left = `${clamp(move.left + e.clientX - move.x, 8, Math.max(8, innerWidth - el.offsetWidth - 8))}px`;
-    el.style.top = `${clamp(move.top + e.clientY - move.y, 8, Math.max(8, innerHeight - el.offsetHeight - 8))}px`;
-  });
-  const endMove = () => { if (move?.moved) { suppress = true; setTimeout(() => { suppress = false; }, 0); } move = null; };
-  handle.addEventListener('pointerup', endMove); handle.addEventListener('pointercancel', endMove);
-  handle.addEventListener('click', e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  handle.addEventListener('dblclick', e => { if (e.altKey) { e.preventDefault(); e.stopPropagation(); resetFloatingPanel(el); } });
-  const bindResize = (grip, side) => {
-    let resize = null;
-    const apply = (w, h) => {
-      if (side === 'left') el.style.left = `${resize.left + resize.w - w}px`;
-      el.style.width = `${w}px`; el.style.height = `${h}px`;
-    };
-    grip.addEventListener('pointerdown', e => {
-      if (e.button !== 0) return;
-      e.preventDefault(); e.stopPropagation(); floatPanel(el);
-      if (el.classList.contains('dock')) el.dataset.open = 'true';
-      const r = el.getBoundingClientRect();
-      resize = {x: e.clientX, y: e.clientY, w: r.width, h: r.height, left: r.left, top: r.top};
-      grip.setPointerCapture(e.pointerId);
-    });
-    grip.addEventListener('pointermove', e => {
-      if (!resize) return;
-      const dx = e.clientX - resize.x, dy = e.clientY - resize.y;
-      const maxW = side === 'left' ? resize.left + resize.w - 8 : innerWidth - resize.left - 8;
-      const w = side === 'bottom' ? resize.w : clamp(side === 'left' ? resize.w - dx : resize.w + dx, minW, Math.max(minW, maxW));
-      const h = side === 'bottom' ? clamp(resize.h + dy, minH, Math.max(minH, innerHeight - resize.top - 8)) : resize.h;
-      apply(w, h);
-    });
-    const endResize = () => { resize = null; };
-    grip.addEventListener('pointerup', endResize); grip.addEventListener('pointercancel', endResize);
-    grip.addEventListener('keydown', e => {
-      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
-      if ((side === 'bottom' && ['ArrowLeft', 'ArrowRight'].includes(e.key)) || (side !== 'bottom' && ['ArrowUp', 'ArrowDown'].includes(e.key))) return;
-      e.preventDefault(); floatPanel(el);
-      const r = el.getBoundingClientRect(), step = e.shiftKey ? 48 : 12;
-      resize = {left: r.left, top: r.top, w: r.width, h: r.height};
-      const maxW = side === 'left' ? r.right - 8 : innerWidth - r.left - 8;
-      const w = side !== 'bottom' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? clamp(r.width + (e.key === 'ArrowRight' ? step : -step), minW, maxW) : r.width;
-      const h = side === 'bottom' && (e.key === 'ArrowUp' || e.key === 'ArrowDown') ? clamp(r.height + (e.key === 'ArrowDown' ? step : -step), minH, innerHeight - r.top - 8) : r.height;
-      apply(w, h); resize = null;
-    });
-  };
-  bindResize(grips.left, 'left'); bindResize(grips.right, 'right'); bindResize(grips.bottom, 'bottom');
-  window.addEventListener('resize', () => keepFloatingInside(el));
-}
-function bindParamDock() {
-  bindFloatingPanel($('#paramDock'), $('#paramDockDrag'));
-  $('#paramDockReset').addEventListener('click', () => resetFloatingPanel($('#paramDock')));
-}
-function bindFloatingPanels() {
-  bindFloatingPanel($('#dataDock'), $('#dataDock .dock-tab'));
-  bindFloatingPanel($('#modeRail'), $('#modeRail'));
-  bindFloatingPanel($('#materialBar'), $('#materialBar'));
-  bindFloatingPanel($('.view-bar'), $('.view-bar'));
-  bindFloatingPanel($('#viewMeter'), $('#viewMeter'));
-  bindFloatingPanel($('.lifebar'), $('.lifebar .ribbon-head'));
-  bindFloatingPanel($('#recordPanel'), $('#recordPanel .record-head'));
-  bindFloatingPanel($('.sample-left'), $('.sample-left > .eyebrow'));
-  bindFloatingPanel($('.sample-right'), $('.sample-right > .eyebrow'));
-}
 function buildLab() {
-  bindParamDock();
   $('#modeRail').innerHTML = MODES.map((m, i) => `<button class="mode" data-mode="${m.id}" aria-pressed="false" title="${m.name} · ${m.en}（${i + 1}）"><svg viewBox="0 0 24 24" aria-hidden="true">${m.icon}</svg><span><b>${m.name}</b><small>${m.en}</small></span><kbd>${i + 1}</kbd></button>`).join('') + '<div class="mode-note" id="modeNote"></div>';
   $$('.mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#materialBar').innerHTML = '<span class="mini-label">材料</span>' + MATERIALS.map(m => `<button class="mat mat-${m.id}" data-material="${m.id}" aria-pressed="false" title="${m.note}"><i></i>${m.name}</button>`).join('');
@@ -460,8 +350,8 @@ function buildLab() {
   $('#bpmDown').addEventListener('click', () => { rhythm.setBpm(rhythm.bpm - stepFor()); syncRhythm(); save(); });
   $('#bpmUp').addEventListener('click', () => { rhythm.setBpm(rhythm.bpm + stepFor()); syncRhythm(); save(); });
   $('#snapBtn').addEventListener('click', () => snapSweetSpot());
-  $$('.dock-tab').forEach(t => t.addEventListener('click', () => { const d = $(`#${t.dataset.dock}`); d.dataset.open = d.dataset.open === 'true' ? 'false' : 'true'; }));
-  rhythm.onBeat = onBeat; bindFloatingPanels();
+  $$('.dock-tab').forEach(t => t.addEventListener('click', () => LS.panels.toggleDock(t.dataset.dock)));
+  rhythm.onBeat = onBeat;
   bindCanvas(); bindCanvasMove(); bindDeviceBackground(); bindRibbon(); bindPlan();
   window.addEventListener('resize', layoutDevice);
 }
@@ -633,7 +523,7 @@ function setDevice(id) {
 function syncCanvasMoveHandle() {
   const h = $('#canvasMoveHandle'), r = $('#labCanvas').getBoundingClientRect();
   Object.assign(h.style, {left: `${r.left + r.width / 2}px`, top: `${r.top + r.height / 2}px`, width: `${r.width * .5}px`, height: `${r.height * .5}px`});
-  h.setAttribute('aria-label', '拖动平移内部画面的中心区域，双击复位');
+  h.setAttribute('aria-label', '方向键平移画面；也可在画布中央拖动平移，双击复位');
 }
 function layoutDevice() {
   const cv = $('#labCanvas'), stage = $('#deviceStage'), dev = DEVICES.find(d => d.id === state.device);
@@ -880,38 +770,18 @@ function updatePet(dt, now) {
   pet.center = v3.add(PET_HOME, v3.add(lean, [0, -(1 - pet.mood) * .35 + Math.max(0, -pet.squash) * .3, 0]));
 }
 
+function panBy(dx, dy) {
+  const b = state.cam.basis; if (!b) return;
+  const scale = 2 * state.cam.dist * tanEff() / Math.max(1, $('#labCanvas').clientHeight);
+  state.pan = v3.add(state.pan, v3.add(v3.mul(b.r, -dx * scale), v3.mul(b.u, dy * scale)));
+  const length = v3.len(state.pan); if (length > 8) state.pan = v3.mul(state.pan, 8 / length);
+}
+// 中央区域的指针平移已并入画布交互（bindCanvas），这个手柄不再拦截指针，只保留键盘方向键平移
 function bindCanvasMove() {
-  const h = $('#canvasMoveHandle');
-  let drag = null;
-  const moveBy = (dx, dy) => {
-    const b = state.cam.basis; if (!b) return;
-    const scale = 2 * state.cam.dist * tanEff() / Math.max(1, $('#labCanvas').clientHeight);
-    state.pan = v3.add(state.pan, v3.add(v3.mul(b.r, -dx * scale), v3.mul(b.u, dy * scale)));
-    const length = v3.len(state.pan); if (length > 8) state.pan = v3.mul(state.pan, 8 / length);
-  };
-  h.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault(); e.stopPropagation(); drag = {x: e.clientX, y: e.clientY, moved: false};
-    h.setPointerCapture(e.pointerId); h.dataset.drag = 'true';
-  });
-  h.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 2) drag.moved = true;
-    moveBy(dx, dy); drag.x = e.clientX; drag.y = e.clientY;
-  });
-  const end = e => {
-    if (drag && !drag.moved && e.type === 'pointerup' && state.cam.basis) {
-      const r = $('#labCanvas').getBoundingClientRect(); respond(pick(e.clientX - r.left, e.clientY - r.top));
-    }
-    drag = null; delete h.dataset.drag;
-  };
-  h.addEventListener('pointerup', end); h.addEventListener('pointercancel', end);
-  h.addEventListener('dblclick', e => { e.preventDefault(); state.pan = [0, 0, 0]; toast('画面平移位置已复位'); });
-  h.addEventListener('keydown', e => {
+  $('#canvasMoveHandle').addEventListener('keydown', e => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
-    moveBy(e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0, e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0);
+    panBy(e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0, e.key === 'ArrowUp' ? 40 : e.key === 'ArrowDown' ? -40 : 0);
   });
 }
 function bindDeviceBackground() {
@@ -934,17 +804,19 @@ function bindDeviceBackground() {
     e.preventDefault(); state.deviceOffset = {x: 0, y: 0}; layoutDevice(); save(); toast('设备位置已复位');
   });
 }
-/* ---------- 画布交互：光源 > 光宠 > 旋转 / 回应 ---------- */
+/* ---------- 画布交互：光源 > 光宠 > 中央平移 > 旋转 / 回应 ---------- */
 function bindCanvas() {
   const cv = $('#labCanvas');
   const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  // 画面中央一半的区域用于平移，其余用于旋转
+  const inCenter = (x, y) => Math.abs(x / Math.max(1, cv.clientWidth) - .5) < .25 && Math.abs(y / Math.max(1, cv.clientHeight) - .5) < .25;
   cv.addEventListener('pointerdown', e => {
     if (!state.cam.basis) return;
     const [x, y] = pos(e), ro = state.cam.pos, rd = rayFrom(x, y), P = state.params;
     cv.setPointerCapture(e.pointerId); $('#labHint').classList.add('fade');
     if (P.lampI > .01 && LS.lab.raySphere(ro, rd, [P.lampX, P.lampY, P.lampZ], .45) > 0) { state.pointer.drag = {kind: 'lamp'}; cv.dataset.drag = 'lamp'; return; }
     if (petActive() && petGrab(ro, rd, x, y)) { state.pointer.drag = {kind: 'pet'}; cv.dataset.drag = 'pet'; return; }
-    state.pointer.drag = {kind: 'orbit', x, y, sx: x, sy: y, moved: false};
+    state.pointer.drag = {kind: inCenter(x, y) ? 'pan' : 'orbit', x, y, sx: x, sy: y, moved: false};
   });
   cv.addEventListener('pointermove', e => {
     const [x, y] = pos(e); state.pointer.x = x; state.pointer.y = y; state.pointer.inside = true;
@@ -954,7 +826,7 @@ function bindCanvas() {
       const ro = state.cam.pos, rd = rayFrom(x, y), P = state.params;
       const overLamp = P.lampI > .01 && LS.lab.raySphere(ro, rd, [P.lampX, P.lampY, P.lampZ], .45) > 0;
       const overPet = !overLamp && petActive() && LS.lab.raySphere(ro, rd, state.pet.center, petRadius() * 1.08) > 0;
-      cv.dataset.hover = overLamp ? 'lamp' : overPet ? 'pet' : '';
+      cv.dataset.hover = overLamp ? 'lamp' : overPet ? 'pet' : inCenter(x, y) ? 'pan' : '';
       state.attn.goal = pick(x, y);
       return;
     }
@@ -964,8 +836,9 @@ function bindCanvas() {
       return;
     }
     if (d.kind === 'pet') { petDrag(x, y); return; }
-    if (Math.hypot(x - d.sx, y - d.sy) > 5) d.moved = true;
-    if (d.moved) {
+    if (Math.hypot(x - d.sx, y - d.sy) > (d.kind === 'pan' ? 3 : 5)) d.moved = true;
+    if (d.moved && d.kind === 'pan') { panBy(x - d.x, y - d.y); cv.dataset.drag = 'pan'; }
+    else if (d.moved) {
       state.cam.ty -= (x - d.x) * .005;
       state.cam.tp += (y - d.y) * (state.mode === 'abyss' ? -.005 : .004);
       cv.dataset.drag = 'orbit';
@@ -976,12 +849,16 @@ function bindCanvas() {
     const d = state.pointer.drag; state.pointer.drag = null; delete cv.dataset.drag;
     if (!d) return;
     if (d.kind === 'pet') petRelease();
-    else if (d.kind === 'orbit' && !d.moved && e.type === 'pointerup') respond(pick(d.sx, d.sy));
+    else if ((d.kind === 'orbit' || d.kind === 'pan') && !d.moved && e.type === 'pointerup') respond(pick(d.sx, d.sy));
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   cv.addEventListener('pointerleave', () => { state.pointer.inside = false; });
   cv.addEventListener('wheel', e => { e.preventDefault(); state.cam.td = clamp(state.cam.td * Math.exp(e.deltaY * .001), 3.5, 16); }, {passive: false});
-  cv.addEventListener('dblclick', () => setCam(modeOf(state.mode).cam));
+  // 双击：光宠 / 光球上不复位；中央复位平移，其余复位视角
+  cv.addEventListener('dblclick', e => {
+    if (cv.dataset.hover === 'pet' || cv.dataset.hover === 'lamp') return;
+    if (inCenter(...pos(e))) { state.pan = [0, 0, 0]; toast('画面平移位置已复位'); } else setCam(modeOf(state.mode).cam);
+  });
 }
 function onBeat() {
   const lamp = $('#beatLamp');
@@ -1035,7 +912,9 @@ function updateData() {
   $('#viewMeter').dataset.show = String(state.weights[1] > .5);
   $('#alignVal').textContent = `${Math.round(align * 100)}%`;
   bar($('#bAlign'), align);
-  $('#alignText').textContent = align > .95 ? '视点重合 · 形在此成立' : align > .6 ? '接近视点 · 形开始闭合' : state.fogOn ? '离开视点 · 雾中显出立体光锥' : '离开视点 · 形碎裂于墙与地面';
+  const alignText = align > .95 ? '视点重合 · 形在此成立' : align > .6 ? '接近视点 · 形开始闭合' : state.fogOn ? '离开视点 · 雾中显出立体光锥' : '离开视点 · 形碎裂于墙与地面';
+  $('#alignText').textContent = alignText;
+  if ($('#viewMeter').title !== alignText) $('#viewMeter').title = alignText;
   drawHistory(); drawPlan();
 }
 function drawHistory() {
@@ -1224,10 +1103,12 @@ function bindGlobal() {
   $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
   $('#immersiveBtn').addEventListener('click', toggleImmersive);
   $('#exitImmersive').addEventListener('click', toggleImmersive);
-  $('#recordVideo').addEventListener('click', () => { $('.menu').open = false; if (state.stage !== 'lab') goLab(); if (!lab.ok) { toast('当前浏览器不支持 WebGL2，无法录制光空间'); return; } lab.resize(); videoRecorder.open(); });
-  $('#exportPng').addEventListener('click', () => { if (state.stage !== 'lab') goLab(); state.capture = true; $('.menu').open = false; });
-  $('#exportJson').addEventListener('click', () => { exportJson(); $('.menu').open = false; });
-  $('#importFile').addEventListener('change', e => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; $('.menu').open = false; });
+  $('#recordVideo').addEventListener('click', () => { $('#exportMenu').open = false; if (state.stage !== 'lab') goLab(); if (!lab.ok) { toast('当前浏览器不支持 WebGL2，无法录制光空间'); return; } lab.resize(); videoRecorder.open(); });
+  $('#exportPng').addEventListener('click', () => { if (state.stage !== 'lab') goLab(); state.capture = true; $('#exportMenu').open = false; });
+  $('#exportJson').addEventListener('click', () => { exportJson(); $('#exportMenu').open = false; });
+  $('#importFile').addEventListener('change', e => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; $('#exportMenu').open = false; });
+  // 菜单：同一时间只开一个，点击菜单外自动收起
+  document.addEventListener('pointerdown', e => { for (const m of $$('.menu[open]')) if (!m.contains(e.target)) m.open = false; }, true);
   window.addEventListener('keydown', e => {
     if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === 'Escape') { toggleSheet(false); if (document.body.dataset.ui === 'off') toggleImmersive(); return; }
@@ -1270,7 +1151,7 @@ function init() {
   syncParams(); syncRhythm(); syncSampleControls(); updateStepper();
   for (const k of Object.keys(state.loops)) renderLoopEditor(k, true);
   setDevice(DEVICES.some(x => x.id === qDev) ? qDev : state.device);
-  if (window.matchMedia('(max-width: 820px)').matches) $$('.dock').forEach(d => { d.dataset.open = 'false'; });
+  LS.panels.init({toast});
   if (params.get('stage') === 'lab') goLab();
   requestAnimationFrame(frame);
   window.__lsState = state;

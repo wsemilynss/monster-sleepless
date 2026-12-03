@@ -7,7 +7,7 @@
 <meta name="color-scheme" content="light">
 <meta name="description" content="生境光谱场 V3：经由十种导光介质从作品中提取光谱，进入参数化曲面光空间，以统一节拍源、体积雾、手机 / 平板取景测试生命感光谱。">
 <title>生境光谱场 · 生命感光谱实验</title>
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=panels1">
 <script src="js/color.js" defer></script>
 <script src="js/samples.js" defer></script>
 <script src="js/sampler.js" defer></script>
@@ -15,7 +15,8 @@
 <script src="js/shaders.js" defer></script>
 <script src="js/lab.js" defer></script>
 <script src="js/recorder.js" defer></script>
-<script src="js/main.js" defer></script>
+<script src="js/panels.js?v=panels1" defer></script>
+<script src="js/main.js?v=panels1" defer></script>
 </head>
 <body data-stage="sample" data-ui="on" data-mode="mirror" data-device="full" data-fog="on">
 <div id="deviceStage" class="device-stage" hidden aria-hidden="true"><div class="device-glow"></div><div class="device-bloom"></div><div class="device-body"></div></div>
@@ -33,7 +34,10 @@
   </nav>
   <div class="top-actions">
     <button id="conceptBtn" class="ghost">体系 <small>CONCEPT</small></button>
-    <details class="menu"><summary class="ghost">导出</summary>
+    <details class="menu" id="layoutMenu"><summary class="ghost">布局</summary>
+      <div class="menu-pop glass"><button id="layoutReset" type="button">恢复默认布局</button><button id="snapToggle" type="button" aria-pressed="true">磁吸对齐 · 开</button><p class="menu-note">拖动栏的标题区移动，拖边缘或下角缩放；拖回虚线框即归位。按住 Ctrl 暂停磁吸。</p></div>
+    </details>
+    <details class="menu" id="exportMenu"><summary class="ghost">导出</summary>
       <div class="menu-pop glass"><button id="recordVideo">录制 MP4 视频</button><button id="exportPng">当前帧 PNG</button><button id="exportJson">完整效果 JSON</button><label for="importFile">导入完整效果 JSON…</label></div>
     </details>
     <input id="importFile" type="file" accept=".json,application/json" hidden>
@@ -47,6 +51,7 @@
 <section id="sampleUI" class="stage-ui" aria-label="01 取样">
   <aside class="glass panel sample-left">
     <p class="eyebrow">01 · SAMPLING</p>
+    <div class="panel-scroll">
     <h1>从作品里，<br>取一束光。</h1>
     <p class="lead">让画面穿过磨砂、棱镜、长虹玻璃、光纤……十种导光介质——散射、折射、反射与导光重组画面，留下不同的光色关系。这就是一条光谱。</p>
     <div class="block">
@@ -66,10 +71,12 @@
       <label class="slider"><span>模糊</span><input id="blurRange" type="range" min="8" max="60" value="30"><output>30</output></label>
       <label class="slider"><span>光谱节点</span><input id="countRange" type="range" min="3" max="7" value="5"><output>5</output></label>
     </div>
+    </div>
   </aside>
 
   <aside class="glass panel sample-right">
     <p class="eyebrow">EXTRACTED SPECTRUM</p>
+    <div class="panel-scroll">
     <h2>提取光谱 <small>感知折点 · OKLab</small></h2>
     <div id="extractBar" class="extract-bar"></div>
     <ol id="extractStops" class="extract-stops"></ol>
@@ -77,6 +84,7 @@
     <div id="extractRoles" class="roles"></div>
     <button id="enterLab" class="primary big">进入光谱实验 <span aria-hidden="true">→</span></button>
     <div class="presets"><span>或直接使用预设光谱</span><div id="presetList"></div></div>
+    </div>
   </aside>
   <p class="hint sample-hint">拖动取样窗 · 拖动右下角手柄或滚轮缩放 · 单击画面任意处移动取样</p>
 </section>
@@ -93,30 +101,26 @@
       <button id="fibToggle" class="fog-toggle fib-toggle" aria-pressed="true" title="导光丝（G）：透明纤维只在穿过光的截面处发亮，转动视角时光形被切分、漂浮"><i></i><span>导光丝 · 开</span></button>
       <input id="fogRange" class="fog-range" type="range" min="0" max="1" step="0.01" aria-label="雾的浓淡">
     </div>
+    <div id="viewMeter" class="glass view-meter" data-show="false" role="group" aria-label="视点对齐">
+      <span class="mini-label">视点</span><b id="alignVal">0%</b>
+      <span class="meter" id="bAlign"></span>
+      <span id="alignText" class="align-text"></span>
+      <button id="snapBtn" class="snap-btn" type="button" title="回到视点（V）" aria-label="回到视点"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg></button>
+    </div>
   </div>
 
-  <div id="viewMeter" class="glass view-meter" data-show="false">
-    <div><small>视点对齐 · PARALLAX</small><b id="alignVal">0%</b></div>
-    <span class="meter" id="bAlign"></span>
-    <p id="alignText"></p>
-    <button id="snapBtn" class="ghost small">回到视点 <kbd>V</kbd></button>
-  </div>
   <span id="probeRing" class="probe-ring" aria-hidden="true"></span>
-  <button id="canvasMoveHandle" class="canvas-move-handle" type="button" aria-label="拖动平移中心区域，双击复位"></button>
+  <button id="canvasMoveHandle" class="canvas-move-handle" type="button" aria-label="方向键平移画面；也可在画布中央拖动平移，双击复位"></button>
 
   <div class="dock-col">
   <aside id="paramDock" class="glass dock dock-param" data-open="true" aria-label="参数">
-    <div class="dock-head" id="paramDockDrag" title="按住顶部并拖动以移动参数栏"><button class="dock-tab" data-dock="paramDock"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button></div>
+    <div class="dock-head"><button class="dock-tab" type="button" data-dock="paramDock" aria-expanded="true" aria-controls="paramBody" title="单击折叠 / 展开 · 按住拖动可移动"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button></div>
     <div class="dock-body" id="paramBody"></div>
-    <button id="paramDockReset" class="dock-reset" type="button">恢复默认位置与大小</button>
-    <span id="paramDockResize" class="dock-resize" role="separator" tabindex="0" aria-label="拖动右边缘调整宽度，方向键微调"></span>
-    <span id="paramDockResizeLeft" class="dock-resize dock-resize-left" role="separator" tabindex="0" aria-label="拖动左边缘调整宽度，方向键微调"></span>
-    <span id="paramDockResizeBottom" class="dock-resize dock-resize-bottom" role="separator" tabindex="0" aria-label="拖动下边缘调整高度，方向键微调"></span>
   </aside>
 
   <aside id="dataDock" class="glass dock dock-data" data-open="true" aria-label="实时数据">
-    <button class="dock-tab" data-dock="dataDock"><span>实时数据</span><small>LIVE DATA</small><i aria-hidden="true">›</i></button>
-    <div class="dock-body">
+    <div class="dock-head"><button class="dock-tab" type="button" data-dock="dataDock" aria-expanded="true" aria-controls="dataBody" title="单击折叠 / 展开 · 按住拖动可移动"><span>实时数据</span><small>LIVE DATA</small><i aria-hidden="true">›</i></button></div>
+    <div class="dock-body" id="dataBody">
       <div class="probe">
         <span id="probeSwatch" class="probe-swatch"></span>
         <div><b id="probeHex">—</b><span id="probeLch">L — · C — · h —</span><small id="probeMeta">探针 · 视野中心</small></div>
@@ -162,11 +166,13 @@
 
 <aside id="recordPanel" class="record-panel glass" hidden aria-label="MP4 视频录制">
   <div class="record-head"><div><p class="eyebrow">INTERNAL VIDEO · MP4</p><h2>录制光谱实验</h2></div><button id="recordClose" class="icon" aria-label="关闭录制面板">×</button></div>
+  <div class="panel-scroll">
   <div id="recordPreviewWrap" class="record-preview"><canvas id="recordPreview" aria-label="录制预览，拖动框选录制区域"></canvas><span id="recordCropFrame"></span></div>
   <p class="note">在预览上拖动框选区域，默认录制全部光空间。视频只包含画布，不包含界面控件。</p>
   <div class="record-meta"><span id="recordCropLabel">全部区域</span><button id="recordCropAll" type="button">全部区域</button></div>
   <div class="record-actions"><button id="recordStart" class="primary" type="button">开始录制</button><button id="recordStop" type="button" disabled>停止并导出</button></div>
   <p id="recordStatus" class="record-status" role="status" aria-live="polite"></p>
+  </div>
 </aside>
 
 <input id="stopColor" type="color" class="visually-hidden" tabindex="-1" aria-hidden="true">
@@ -224,10 +230,10 @@
   <div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>两步完成一次光谱实验</h2></div><button class="icon" data-close aria-label="关闭">×</button></div>
   <ol class="guide">
     <li><b>01 取样</b>：选择一张作品（敦煌壁画 / 插画 / 中国画 / 肌理 / 荷花 / 实拍）或上传照片，选择十种导光介质之一（磨砂、乳白、棱镜、长虹、菲涅尔、水波、二向色、光纤、反光镜、凸面镜），拖动、缩放取样窗。右侧实时显示按感知折点提取的光谱与五层角色，点击角色色块可调整颜色。</li>
-    <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；鼠标移入画布中央会变为抓取指针，按住即可平移，双击复位；天之渊里上下拖动可以抬头看光井深处；光宠可以直接按住表面揉捏。</li>
+    <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；鼠标移入画布中央会变为四向箭头，按住即可平移，双击复位；光球与光宠优先于平移——光宠可以直接按住表面揉捏、拉扯；天之渊里上下拖动可以抬头看光井深处。「视点」形态下，取景栏旁会出现视点对齐读数，点击准星回到视点。</li>
     <li>顶部「取景」切换全屏 / 手机 / 平板；手机与平板采用暗色环境，屏幕光会晕染周围环境，回到全屏恢复浅色；设备屏幕内部仍可平移或旋转内部视角；拖动设备框外背景可移动设备整体位置，双击背景复位。「雾」打开看见光的立体形态，关闭回到错觉逻辑。「导光丝」在空间里悬挂层层透明纤维，丝只在穿过光的截面处发亮——转动视角时，光形被切成不同纵深的切片，沿丝滑动、游离漂浮（参照杨淞《光纤维传导》）。光源可在空间中直接拖动光球，或在「空间」参数的平面图里拖动。</li>
     <li>底部生命条是唯一的节拍源：脉 → 回应，息 → 光体呼吸，潮 → 光谱迁移。任一滑杆右侧的 ↻ 或数值可开启「参数循环」，让这一段参数随拍往复，也可随时退出。</li>
-    <li>参数与实时数据都可以折叠。参数、实时数据、光形、材料／取景、视点提示、底部生命条、取样和录制面板均可按住顶部或标题区移动，拖动左右边缘调宽、下边缘调高；Alt + 双击标题区恢复默认布局。手机与平板窄屏默认收起参数面板，减少对光空间的遮挡。按 H 进入沉浸观看，只留下光。</li>
+    <li>功能栏默认分区停靠、互不遮挡：单击「参数」「实时数据」标题折叠或展开，空间不足时只保留最近展开的一栏。每个栏都可以按住标题区拖动成为浮动栏；参数、实时数据与取样面板可拖边缘或下角调整宽高，生命条与录制面板可调宽。拖动时会<b>磁吸</b>到其他栏与屏幕边距并显示对齐线，按住 Ctrl 暂停磁吸；拖回虚线框、点击栏上的 ↺、或 Alt + 双击标题区即可归位，顶部「布局 → 恢复默认布局」一键复原。布局会自动记住。窄屏下使用固定布局并默认收起参数面板。按 H 进入沉浸观看，只留下光。</li>
     <li>「导出 → 录制 MP4 视频」会在内部录制光空间画布：在预览上拖动即可框选区域，默认录制全部画面，停止后自动下载 MP4。「完整效果 JSON」保存光谱、参数、视角、节拍、取样设置、回应痕迹与光宠状态，之后可通过导入完整恢复；上传图片也会内嵌在文件中。</li>
   </ol>
   <div class="shortcuts"><span><kbd>1</kbd>–<kbd>5</kbd> 光的形态</span><span><kbd>F</kbd> 雾</span><span><kbd>G</kbd> 导光丝</span><span><kbd>D</kbd> 取景</span><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 打拍</span><span><kbd>V</kbd> 回到视点</span><span><kbd>R</kbd> 复位视角</span><span><kbd>H</kbd> 沉浸</span></div>
