@@ -531,3 +531,39 @@ body[data-stage="lab"]:not([data-device="full"]) .toast { background: #eef0f5; c
   .step-line { width: 12px; }
   .top-actions { gap: 4px; }
 }
+
+#paramDock .dock-tab { cursor: grab; touch-action: none; user-select: none; }
+#paramDock .dock-tab:active { cursor: grabbing; }
+.dock.is-floating { position: fixed; right: auto; bottom: auto; z-index: 24; flex: none; align-self: auto; max-height: none; }
+.dock-resize { display: none; position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; }
+.dock-resize::before, .dock-resize::after { content: ""; position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3); }
+.dock-resize::after { right: 7px; bottom: 7px; width: 6px; height: 6px; opacity: .65; }
+.dock.is-floating[data-open="true"] .dock-resize { display: block; }
+.dock-reset { display: none; flex: none; margin: 0 14px 12px; padding: 7px 10px; border-radius: 10px; background: rgba(28,32,38,.06); color: var(--ink-2); font-size: 11px; }
+.dock-reset:hover { background: rgba(28,32,38,.12); }
+.dock.is-floating .dock-reset { display: block; }
+#paramDock.is-floating .dock-body { flex: 1 1 auto; }
+.record-panel { position: fixed; z-index: 36; left: 20px; top: 80px; width: min(360px, calc(100vw - 40px)); max-height: calc(100vh - 100px); padding: 18px; border-radius: 24px; overflow-y: auto; }
+.record-panel[hidden] { display: none; }
+.record-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.record-head h2 { margin: 0 0 12px; font-size: 19px; }
+.record-preview { position: relative; overflow: hidden; border-radius: 14px; background: #090b10; cursor: crosshair; touch-action: none; }
+#recordPreview { display: block; width: 100%; }
+#recordCropFrame { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 9999px rgba(4,7,12,.48), 0 0 0 1px rgba(28,32,38,.35); pointer-events: none; }
+#recordCropFrame::before, #recordCropFrame::after { content: ""; position: absolute; background: rgba(255,255,255,.55); }
+#recordCropFrame::before { left: 50%; top: 0; bottom: 0; width: 1px; }
+#recordCropFrame::after { top: 50%; left: 0; right: 0; height: 1px; }
+.record-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font: 10px var(--mono); color: var(--ink-2); }
+.record-meta button { flex: none; padding: 6px 10px; border-radius: 99px; background: rgba(28,32,38,.06); }
+.record-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+.record-actions button { min-height: 38px; padding: 8px 10px; border-radius: 99px; background: rgba(28,32,38,.07); font-weight: 600; }
+.record-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.record-status { min-height: 20px; margin: 10px 0 0; font: 10px/1.6 var(--mono); color: var(--ink-2); }
+@media (max-width: 820px) {
+  .dock-col { left: auto; right: 12px; top: 164px; width: min(296px, calc(100vw - 24px)); max-height: none; flex-direction: column; align-items: flex-end; }
+  .dock { flex: 0 1 auto; }
+  .dock[data-open="true"] { width: 100%; max-height: 40vh; }
+  .dock[data-open="false"] { width: auto; }
+  .dock.is-floating { width: auto; max-height: none; }
+  .record-panel { left: 12px; right: 12px; top: 64px; width: auto; max-height: calc(100dvh - 80px); }
+}

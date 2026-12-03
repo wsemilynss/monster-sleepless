@@ -14,6 +14,7 @@
 <script src="js/rhythm.js" defer></script>
 <script src="js/shaders.js" defer></script>
 <script src="js/lab.js" defer></script>
+<script src="js/recorder.js" defer></script>
 <script src="js/main.js" defer></script>
 </head>
 <body data-stage="sample" data-ui="on" data-mode="mirror" data-device="full" data-fog="on">
@@ -33,7 +34,7 @@
   <div class="top-actions">
     <button id="conceptBtn" class="ghost">体系 <small>CONCEPT</small></button>
     <details class="menu"><summary class="ghost">导出</summary>
-      <div class="menu-pop glass"><button id="exportPng">当前帧 PNG</button><button id="exportJson">光谱护照 JSON</button><label for="importFile">导入护照 JSON…</label></div>
+      <div class="menu-pop glass"><button id="recordVideo">录制 MP4 视频</button><button id="exportPng">当前帧 PNG</button><button id="exportJson">完整效果 JSON</button><label for="importFile">导入完整效果 JSON…</label></div>
     </details>
     <input id="importFile" type="file" accept=".json,application/json" hidden>
     <button id="immersiveBtn" class="icon" title="沉浸观看（H）" aria-label="沉浸观看"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -106,6 +107,8 @@
   <aside id="paramDock" class="glass dock dock-param" data-open="true" aria-label="参数">
     <button class="dock-tab" data-dock="paramDock"><span>参数</span><small>PARAMETERS</small><i aria-hidden="true">›</i></button>
     <div class="dock-body" id="paramBody"></div>
+    <button id="paramDockReset" class="dock-reset" type="button">恢复默认位置与大小</button>
+    <span id="paramDockResize" class="dock-resize" role="separator" tabindex="0" aria-label="拖动调整参数栏大小，方向键微调"></span>
   </aside>
 
   <aside id="dataDock" class="glass dock dock-data" data-open="true" aria-label="实时数据">
@@ -153,6 +156,15 @@
   <div class="no-webgl-note glass">当前浏览器不支持 WebGL2，光空间无法渲染。请使用新版 Chrome / Edge。</div>
   <div class="lab-loading" aria-live="polite"><i></i><span>光空间生成中 · 首次编译着色器约需数秒</span></div>
 </section>
+
+<aside id="recordPanel" class="record-panel glass" hidden aria-label="MP4 视频录制">
+  <div class="record-head"><div><p class="eyebrow">INTERNAL VIDEO · MP4</p><h2>录制光谱实验</h2></div><button id="recordClose" class="icon" aria-label="关闭录制面板">×</button></div>
+  <div id="recordPreviewWrap" class="record-preview"><canvas id="recordPreview" aria-label="录制预览，拖动框选录制区域"></canvas><span id="recordCropFrame"></span></div>
+  <p class="note">在预览上拖动框选区域，默认录制全部光空间。视频只包含画布，不包含界面控件。</p>
+  <div class="record-meta"><span id="recordCropLabel">全部区域</span><button id="recordCropAll" type="button">全部区域</button></div>
+  <div class="record-actions"><button id="recordStart" class="primary" type="button">开始录制</button><button id="recordStop" type="button" disabled>停止并导出</button></div>
+  <p id="recordStatus" class="record-status" role="status" aria-live="polite"></p>
+</aside>
 
 <input id="stopColor" type="color" class="visually-hidden" tabindex="-1" aria-hidden="true">
 
@@ -212,7 +224,8 @@
     <li><b>02 光谱实验</b>：在曲面光空间中切换五种光的形态——太空镜、视点、月晕、光宠、天之渊。拖动旋转视角；天之渊里上下拖动可以抬头看光井深处；光宠可以直接按住表面揉捏。</li>
     <li>顶部「取景」切换全屏 / 手机 / 平板；手机与平板采用暗色环境，屏幕光会晕染周围环境，回到全屏恢复浅色。「雾」打开看见光的立体形态，关闭回到错觉逻辑。「导光丝」在空间里悬挂层层透明纤维，丝只在穿过光的截面处发亮——转动视角时，光形被切成不同纵深的切片，沿丝滑动、游离漂浮（参照杨淞《光纤维传导》）。光源可在空间中直接拖动光球，或在「空间」参数的平面图里拖动。</li>
     <li>底部生命条是唯一的节拍源：脉 → 回应，息 → 光体呼吸，潮 → 光谱迁移。任一滑杆右侧的 ↻ 或数值可开启「参数循环」，让这一段参数随拍往复，也可随时退出。</li>
-    <li>参数与实时数据都可以折叠；按 H 进入沉浸观看，只留下光。</li>
+    <li>参数与实时数据都可以折叠；拖动参数栏标题可移动，拖动右下角可调整大小，「恢复默认位置与大小」可复位。手机与平板窄屏默认收起面板，减少对光空间的遮挡。按 H 进入沉浸观看，只留下光。</li>
+    <li>「导出 → 录制 MP4 视频」会在内部录制光空间画布：在预览上拖动即可框选区域，默认录制全部画面，停止后自动下载 MP4。「完整效果 JSON」保存光谱、参数、视角、节拍、取样设置、回应痕迹与光宠状态，之后可通过导入完整恢复；上传图片也会内嵌在文件中。</li>
   </ol>
   <div class="shortcuts"><span><kbd>1</kbd>–<kbd>5</kbd> 光的形态</span><span><kbd>F</kbd> 雾</span><span><kbd>G</kbd> 导光丝</span><span><kbd>D</kbd> 取景</span><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 打拍</span><span><kbd>V</kbd> 回到视点</span><span><kbd>R</kbd> 复位视角</span><span><kbd>H</kbd> 沉浸</span></div>
   <p class="note">渲染为算法模拟的光空间，非物理光谱预测；探针读数取自屏幕像素（sRGB）。本页不访问摄像头、麦克风等传感器，照片仅在本地处理。旧版实验台保留在 <a href="v1/index.html">v1/</a>。</p>

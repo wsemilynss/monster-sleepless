@@ -99,7 +99,7 @@ const state = {
   screen: [1, 1, 1], capture: false, frame: 0, lastUi: 0, revealUntil: 0
 };
 const rhythm = new LS.rhythm.Rhythm();
-let sampler, lab;
+let sampler, lab, videoRecorder;
 
 /* ---------- 工具 ---------- */
 let toastTimer;
@@ -296,11 +296,76 @@ function goLab() {
   setTimeout(() => $('#labHint').classList.add('fade'), 8000);
   updateStepper();
 }
-function goSample() { state.stage = 'sample'; document.body.dataset.stage = 'sample'; sampler.dirty = true; syncDeviceTheme(); updateStepper(); }
+function goSample() { if (videoRecorder?.active) { toast('请先停止录制再返回取样'); return; } state.stage = 'sample'; document.body.dataset.stage = 'sample'; sampler.dirty = true; syncDeviceTheme(); updateStepper(); }
 function updateStepper() { $$('.step').forEach(s => s.setAttribute('aria-current', s.dataset.goto === state.stage ? 'step' : 'false')); }
 
 /* ---------- 02 实验：界面 ---------- */
+function keepParamDockInside() {
+  const d = $('#paramDock');
+  if (!d.classList.contains('is-floating')) return;
+  const w = Math.min(d.offsetWidth, innerWidth - 16), h = Math.min(d.offsetHeight, innerHeight - 16);
+  const x = clamp(parseFloat(d.style.left) || 0, 8, Math.max(8, innerWidth - w - 8));
+  const y = clamp(parseFloat(d.style.top) || 0, 8, Math.max(8, innerHeight - h - 8));
+  Object.assign(d.style, {left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`});
+}
+function floatParamDock() {
+  const d = $('#paramDock');
+  if (d.classList.contains('is-floating')) return;
+  const r = d.getBoundingClientRect(), wasOpen = d.dataset.open === 'true';
+  d.classList.add('is-floating'); d.dataset.open = 'true';
+  Object.assign(d.style, {left: `${r.left}px`, top: `${r.top}px`, width: `${Math.max(240, r.width)}px`, height: `${wasOpen ? r.height : Math.min(420, innerHeight * .6)}px`, maxHeight: 'none'});
+  keepParamDockInside();
+}
+function bindParamDock() {
+  const d = $('#paramDock'), tab = d.querySelector('.dock-tab'), grip = $('#paramDockResize');
+  let move = null, resize = null, suppress = false;
+  tab.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    move = {x: e.clientX, y: e.clientY, left: 0, top: 0, moved: false};
+    tab.setPointerCapture(e.pointerId);
+  });
+  tab.addEventListener('pointermove', e => {
+    if (!move) return;
+    if (!move.moved && Math.hypot(e.clientX - move.x, e.clientY - move.y) < 4) return;
+    if (!move.moved) {
+      floatParamDock();
+      const r = d.getBoundingClientRect(); move.left = r.left; move.top = r.top; move.moved = true;
+    }
+    d.style.left = `${clamp(move.left + e.clientX - move.x, 8, Math.max(8, innerWidth - d.offsetWidth - 8))}px`;
+    d.style.top = `${clamp(move.top + e.clientY - move.y, 8, Math.max(8, innerHeight - d.offsetHeight - 8))}px`;
+  });
+  const endMove = () => { if (move?.moved) { suppress = true; setTimeout(() => { suppress = false; }, 0); } move = null; };
+  tab.addEventListener('pointerup', endMove); tab.addEventListener('pointercancel', endMove);
+  tab.addEventListener('click', e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation(); floatParamDock();
+    resize = {x: e.clientX, y: e.clientY, w: d.offsetWidth, h: d.offsetHeight};
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener('pointermove', e => {
+    if (!resize) return;
+    d.style.width = `${clamp(resize.w + e.clientX - resize.x, 220, Math.max(220, innerWidth - d.offsetLeft - 8))}px`;
+    d.style.height = `${clamp(resize.h + e.clientY - resize.y, 160, Math.max(160, innerHeight - d.offsetTop - 8))}px`;
+  });
+  const endResize = () => { resize = null; };
+  grip.addEventListener('pointerup', endResize); grip.addEventListener('pointercancel', endResize);
+  grip.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault(); floatParamDock();
+    const step = e.shiftKey ? 48 : 12;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') d.style.width = `${clamp(d.offsetWidth + (e.key === 'ArrowRight' ? step : -step), 220, innerWidth - d.offsetLeft - 8)}px`;
+    else d.style.height = `${clamp(d.offsetHeight + (e.key === 'ArrowDown' ? step : -step), 160, innerHeight - d.offsetTop - 8)}px`;
+  });
+  $('#paramDockReset').addEventListener('click', () => {
+    d.classList.remove('is-floating');
+    ['left', 'top', 'width', 'height', 'maxHeight'].forEach(k => { d.style[k] = ''; });
+    d.dataset.open = String(innerWidth > 820);
+  });
+  window.addEventListener('resize', keepParamDockInside);
+}
 function buildLab() {
+  bindParamDock();
   $('#modeRail').innerHTML = MODES.map((m, i) => `<button class="mode" data-mode="${m.id}" aria-pressed="false" title="${m.name} · ${m.en}（${i + 1}）"><svg viewBox="0 0 24 24" aria-hidden="true">${m.icon}</svg><span><b>${m.name}</b><small>${m.en}</small></span><kbd>${i + 1}</kbd></button>`).join('') + '<div class="mode-note" id="modeNote"></div>';
   $$('.mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('#materialBar').innerHTML = '<span class="mini-label">材料</span>' + MATERIALS.map(m => `<button class="mat mat-${m.id}" data-material="${m.id}" aria-pressed="false" title="${m.note}"><i></i>${m.name}</button>`).join('');
@@ -936,6 +1001,7 @@ function frame(now) {
       uFib: [state.fibEff, P.fibLayers, P.fibSpacing, P.fibYaw * Math.PI / 180], uFib2: [P.fibSway, P.fibSharp, P.fibBody, P.fibDim],
       uFib3: [P.fibDir || FIBER_AUTO[state.mode] || 1, P.fibGain, 0, 0]
     }, {uTime: now / 1000, uGrain: P.grain * .11, uHalftone: state.halftone, uDot: P.dot, uBloom: P.bloom});
+    videoRecorder?.draw();
     if (state.frame % 8 === 0) readProbe();
     if (state.device !== 'full' && state.frame % 6 === 0) { const avg = lab.averageColor(); if (avg) { state.screen = v3.lerp(state.screen, avg, .5); applyScreenColor(); } }
     if (state.capture) {
@@ -956,41 +1022,80 @@ function frame(now) {
 /* ---------- 导入导出 ---------- */
 function download(url, name) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 function exportJson() {
-  const r = state.roles, p = state.probe;
+  const r = state.roles, p = state.probe, c = state.cam;
   const data = {
-    type: 'living-spectrum-passport', version: '3.0', exportedAt: new Date().toISOString(),
+    type: 'living-spectrum-passport', version: '4.0', exportedAt: new Date().toISOString(),
     principle: '身份色负责“它是谁”，空间色负责“它在哪里”，节奏负责“它何时回应”，材料负责“它如何存在”，痕迹负责“它曾经发生什么”。',
     spectrum: {name: state.spectrum.name, source: state.spectrum.source, stops: state.spectrum.stops.map(s => ({name: s.name, u: +s.u.toFixed(4), hex: s.hex, oklch: {L: +s.color.L.toFixed(4), C: +s.color.C.toFixed(4), h: +s.color.h.toFixed(2)}}))},
     roles: Object.fromEntries(Object.entries(r).map(([k, v]) => [k, {label: v.label, question: v.question, hex: v.hex, u: +v.u.toFixed(4)}])),
-    form: state.mode, material: state.material, device: state.device, fog: state.fogOn, fiber: state.fibOn, params: state.params, loops: state.loops,
-    rhythm: {source: rhythm.source, rate: rhythm.bpm, unit: LS.rhythm.SOURCES[rhythm.source].unit, speed: rhythm.speed, hierarchy: '脉 ⊂ 息 ⊂ 潮'},
+    roleOverrides: state.roleOverrides,
+    form: state.mode, material: state.material, device: state.device, fog: state.fogOn, fiber: state.fibOn,
+    stage: state.stage, params: state.params, loops: state.loops,
+    weights: state.weights, strata: state.strata, halftone: state.halftone, fogEff: state.fogEff, fibEff: state.fibEff,
+    camera: {yaw: c.yaw, pitch: c.pitch, dist: c.dist, ty: c.ty, tp: c.tp, td: c.td},
+    rhythm: {source: rhythm.source, rate: rhythm.bpm, unit: LS.rhythm.SOURCES[rhythm.source].unit, speed: rhythm.speed, playing: rhythm.playing, time: rhythm.time, phase: rhythm.phase, history: rhythm.history, hierarchy: '脉 ⊂ 息 ⊂ 潮'},
+    sample: {habitat: state.habitat, habitatName: state.habitatName, lens: {...sampler.lens}, image: state.habitat === 'upload' && sampler.source?.src?.startsWith('data:') ? sampler.source.src : null},
+    events: state.events.map(e => ({pos: [...e.pos], start: e.start})), growth: state.growth,
+    attention: {pos: [...state.attn.pos], amt: state.attn.amt, target: state.attn.target, goal: [...state.attn.goal]},
+    pet: {mood: state.pet.mood, squash: state.pet.squash, squashV: state.pet.squashV, center: [...state.pet.center], status: state.pet.status,
+      slots: state.pet.slots.map(s => s ? {...s, held: false, born: 0} : null)},
     lastMeasurement: p.lch ? {hex: p.hex, oklch: p.lch, deltaE00ToIdentity: +C.deltaE00Lch(p.lch, r.identity.color).toFixed(2), deltaE00PerSecond: +p.rate.toFixed(3)} : null,
-    note: '渲染为算法模拟的光空间，非物理光谱预测；探针读数取自当前屏幕像素（sRGB）。'
+    note: '完整效果文件包含光谱、参数、视角、节拍、取样设置、回应痕迹与光宠状态；上传图片会内嵌在此文件中。渲染为算法模拟，非物理光谱预测。'
   };
-  download(URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'})), `光谱护照-${state.spectrum.name}.json`);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'}));
+  download(url, `完整效果-${state.spectrum.name}.json`); setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 function importJson(file) {
+  if (videoRecorder?.recorder) { toast('请先停止录制再导入效果'); return; }
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const d = JSON.parse(reader.result);
       const stops = (d.spectrum?.stops || []).filter(s => /^#?[0-9a-f]{6}$/i.test(s.hex)).map((s, i) => ({id: `i${i}`, name: s.name, u: clamp(Number(s.u) || 0), hex: s.hex, color: C.hexToOklch(s.hex)}));
       if (stops.length < 2) throw new Error('至少需要两个有效色节点');
       state.spectrum = {name: d.spectrum.name || '导入光谱', source: 'import', stops};
-      state.roleOverrides = {};
-      if (d.params) Object.assign(state.params, d.params);
+      state.roleOverrides = d.roleOverrides || {};
+      for (const [k, v] of Object.entries(d.params || {})) if (k in state.params && typeof v === typeof state.params[k]) state.params[k] = v;
       state.loops = {};
       if (d.loops) for (const [k, v] of Object.entries(d.loops)) if (RANGE_PARAMS.has(k)) state.loops[k] = v;
-      applySpectrum(); syncParams();
-      for (const k of RANGE_PARAMS.keys()) renderLoopEditor(k, true);
-      const legacy = {sky: 'mirror', beam: 'abyss', bloom: 'pet'};
-      const form = legacy[d.form] || d.form;
+      const legacy = {sky: 'mirror', beam: 'abyss', bloom: 'pet'}, form = legacy[d.form] || d.form;
       if (MODES.some(m => m.id === form)) setMode(form);
       if (MATERIALS.some(m => m.id === d.material)) setMaterial(d.material, false);
       if (typeof d.fog === 'boolean') setFog(d.fog);
-      if (d.rhythm && LS.rhythm.SOURCES[d.rhythm.source]) { rhythm.setSource(d.rhythm.source); rhythm.setBpm(d.rhythm.rate); rhythm.speed = d.rhythm.speed || 1; syncRhythm(); }
-      goLab(); if (DEVICES.some(x => x.id === d.device)) setDevice(d.device);
-      toast(`已导入「${state.spectrum.name}」`);
+      if (typeof d.fiber === 'boolean') setFiber(d.fiber);
+      if (d.rhythm && LS.rhythm.SOURCES[d.rhythm.source]) {
+        rhythm.setSource(d.rhythm.source); rhythm.setBpm(d.rhythm.rate); rhythm.speed = d.rhythm.speed || 1;
+        if (Number.isFinite(d.rhythm.time)) rhythm.time = d.rhythm.time;
+        if (Number.isFinite(d.rhythm.phase)) rhythm.phase = d.rhythm.phase;
+        rhythm.playing = d.rhythm.playing !== false;
+        if (Array.isArray(d.rhythm.history)) rhythm.history = d.rhythm.history.slice(-240);
+        rhythm.signals = rhythm.compute();
+      }
+      if (d.sample?.lens) { Object.assign(sampler.lens, d.sample.lens); sampler.dirty = true; }
+      if (d.sample?.habitat) { state.habitat = d.sample.habitat; state.habitatName = d.sample.habitatName || state.habitatName; }
+      if (state.habitat === 'upload' && d.sample?.image) {
+        const img = new Image();
+        await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = () => reject(new Error('无法恢复上传图片')); img.src = d.sample.image; });
+        sampler.setSource(img);
+      } else selectHabitat(LS.samples.some(s => s.id === state.habitat) ? state.habitat : LS.samples[0].id);
+      if (d.camera) for (const k of ['yaw', 'pitch', 'dist', 'ty', 'tp', 'td']) if (Number.isFinite(d.camera[k])) state.cam[k] = d.camera[k];
+      state.events = (d.events || []).filter(e => Array.isArray(e.pos) && e.pos.length === 3 && Number.isFinite(e.start)).map(e => ({pos: [...e.pos], start: e.start}));
+      if (Number.isFinite(d.growth)) state.growth = d.growth;
+      if (d.attention) Object.assign(state.attn, d.attention);
+      if (d.pet) {
+        for (const k of ['mood', 'squash', 'squashV', 'status']) if (d.pet[k] !== undefined) state.pet[k] = d.pet[k];
+        if (Array.isArray(d.pet.center)) state.pet.center = [...d.pet.center];
+        if (Array.isArray(d.pet.slots)) state.pet.slots = d.pet.slots.slice(0, 4).map(s => s ? {...s, held: false, born: performance.now()} : null);
+        while (state.pet.slots.length < 4) state.pet.slots.push(null);
+        state.pet.grab = null;
+      }
+      state.weights = Array.isArray(d.weights) && d.weights.length === MODES.length ? [...d.weights] : MODES.map(m => m.id === state.mode ? 1 : 0);
+      for (const k of ['strata', 'halftone', 'fogEff', 'fibEff']) if (Number.isFinite(d[k])) state[k] = d[k];
+      applySpectrum(); syncParams(); syncRhythm(); syncSampleControls();
+      for (const k of RANGE_PARAMS.keys()) renderLoopEditor(k, true);
+      if (DEVICES.some(x => x.id === d.device)) setDevice(d.device);
+      if (d.stage === 'sample') goSample(); else goLab();
+      toast(`已完整恢复「${state.spectrum.name}」`);
     } catch (err) { toast(`导入失败：${err.message}`); }
   };
   reader.readAsText(file);
@@ -1008,6 +1113,7 @@ function bindGlobal() {
   $$('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
   $('#immersiveBtn').addEventListener('click', toggleImmersive);
   $('#exitImmersive').addEventListener('click', toggleImmersive);
+  $('#recordVideo').addEventListener('click', () => { $('.menu').open = false; if (state.stage !== 'lab') goLab(); if (!lab.ok) { toast('当前浏览器不支持 WebGL2，无法录制光空间'); return; } lab.resize(); videoRecorder.open(); });
   $('#exportPng').addEventListener('click', () => { if (state.stage !== 'lab') goLab(); state.capture = true; $('.menu').open = false; });
   $('#exportJson').addEventListener('click', () => { exportJson(); $('.menu').open = false; });
   $('#importFile').addEventListener('change', e => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ''; $('.menu').open = false; });
@@ -1035,6 +1141,7 @@ function init() {
   load();
   const firstMode = new URLSearchParams(location.search).get('mode');
   lab = new LS.Lab($('#labCanvas'), MODES.some(m => m.id === firstMode) ? firstMode : state.mode);
+  videoRecorder = new LS.VideoRecorder(() => $('#labCanvas'), toast);
   if (!lab.ok) document.body.classList.add('no-webgl');
   buildSample(); buildLab(); bindGlobal();
   selectHabitat(LS.samples.some(s => s.id === state.habitat) ? state.habitat : LS.samples[0].id);
@@ -1056,7 +1163,7 @@ function init() {
   if (params.get('stage') === 'lab') goLab();
   requestAnimationFrame(frame);
   window.__lsState = state;
-  window.__ls = {setMode, setDevice, setFog, setFiber, openLoop, exitLoop, rhythm};
+  window.__ls = {setMode, setDevice, setFog, setFiber, openLoop, exitLoop, rhythm, recorder: videoRecorder};
 }
 document.addEventListener('DOMContentLoaded', init);
 })();
