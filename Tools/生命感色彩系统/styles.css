@@ -83,7 +83,9 @@ body[data-stage="sample"] .brand small { color: rgba(255, 255, 255, .75); }
 .ghost small { font: 600 9px var(--mono); letter-spacing: .12em; margin-left: 2px; }
 .ghost.small { padding: 6px 12px; font-size: 12px; }
 .icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .72); border: 1px solid var(--edge); font-weight: 700; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }\r
+.research-link { color: var(--ink); text-decoration: none; }\r
+body[data-stage="lab"] .research-link { display: none; }
 .menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; }
 .menu summary::-webkit-details-marker { display: none; }
