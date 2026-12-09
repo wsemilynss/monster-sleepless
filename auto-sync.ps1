@@ -19,6 +19,8 @@ $TARGETS = @(
   'reference-figures.mp4',
   'README.md',
   'GIF剪辑工具',
+  'Tools/生命感色彩系统',
+  'Tools/声音实验室',
   'assets',
   'docs'
 )

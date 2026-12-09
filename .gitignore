@@ -28,4 +28,7 @@ review.key.json
 *.pdf
 # 本地研究素材
 /生命感研究/
-Tools/
+# 工具目录默认只留本地；随网页发布的工具单独放行（并写入 auto-sync.ps1 的 $TARGETS）
+/Tools/*
+!/Tools/生命感色彩系统/
+!/Tools/声音实验室/
