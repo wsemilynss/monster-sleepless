@@ -346,23 +346,38 @@ class Reference {
     Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, monitor: null});
     SL.Assets.del(ASSET_ID); this.persist(); APP.syncUI?.(); this.render(); APP.toast('参考音频已移除');
   }
-  /* 相似度：离线渲染模拟的前 20 秒，用同一套分析与参考比较（分别给出，不合成单一分数之外的结论） */
-  async evaluate(quiet = false) {
+  /* 相似度：离线渲染模拟的前 20 秒（含频谱匹配 EQ），用同一套分析与参考逐项比较；
+     第一次评估后按两者的长时频谱包络差，自动求出 9 段倍频程 EQ（频谱匹配），再渲染一次验证 */
+  async evaluate(quiet = false, match = true) {
     if (!this.res || !this.sim || this.evaluating) return; this.evaluating = true; this.render();
     try {
-      const secs = Math.min(20, this.res.duration), OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, ctx = new OAC(1, Math.floor(secs * SR), SR), out = ctx.createGain(); out.gain.value = 1.4; out.connect(ctx.destination);
-      const bps = this.sim.bpm / 60, INS = SL.Instruments;
-      for (const t of this.sim.tracks) for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps; if (at < 0 || at > secs) continue; INS.play(ctx, out, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: at, dur: n.d / bps, vel: n.v}, {profile: t.profile}); }
-      const buf = await ctx.startRendering(), sim = await runWorker(buf.getChannelData(0).slice());
+      const secs = Math.min(20, this.res.duration), INS = SL.Instruments, bps = this.sim.bpm / 60, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      const renderSim = async eq => {
+        const ctx = new OAC(1, Math.floor(secs * SR), SR), out = ctx.createGain(); out.gain.value = 1.4; out.connect(ctx.destination);
+        let head = out; if (eq) { const chain = eq.map(([f, g], i, a) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === a.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = g; return b; }); for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]); chain[chain.length - 1].connect(out); head = chain[0]; }
+        for (const t of this.sim.tracks) for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps; if (at < 0 || at > secs) continue; INS.play(ctx, head, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: at, dur: n.d / bps, vel: n.v}, {profile: t.profile}); }
+        return runWorker((await ctx.startRendering()).getChannelData(0).slice());
+      };
       const ref = await runWorker(await monoAt(this.clip.buffer, secs));
       const cos = (a, b) => { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; } return ab / Math.sqrt(aa * bb + 1e-12); };
-      const envDiff = Math.sqrt(ref.timbre.env.bands.reduce((s, v, i) => s + (Math.max(-60, v) - Math.max(-60, sim.timbre.env.bands[i])) ** 2, 0) / ref.timbre.env.bands.length);
-      this.similarity = {
-        harmony: clamp(cos(ref.chroma, sim.chroma)), melody: clamp(cos(ref.pcHist, sim.pcHist) || 0), timbre: clamp(Math.exp(-envDiff / 9)),
-        rhythm: clamp(Math.min(ref.onsetRate, sim.onsetRate) / Math.max(ref.onsetRate, sim.onsetRate, 1e-6)), brightness: clamp(Math.min(ref.timbre.centroid, sim.timbre.centroid) / Math.max(ref.timbre.centroid, sim.timbre.centroid, 1)),
-        seconds: secs, at: new Date().toISOString()
-      };
-      this.persist(); if (!quiet) APP.toast('相似度已评估：模拟分轨的前 20 秒与参考原声逐项比较');
+      const diffs = sim => ref.timbre.env.bands.map((v, i) => Math.max(-60, v) - Math.max(-60, sim.timbre.env.bands[i]));
+      const score = sim => { const d = diffs(sim), envDiff = Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length);
+        return {harmony: clamp(cos(ref.chroma, sim.chroma)), melody: clamp(cos(ref.pcHist, sim.pcHist) || 0), timbre: clamp(Math.exp(-envDiff / 9)), rhythm: clamp(Math.min(ref.onsetRate, sim.onsetRate) / Math.max(ref.onsetRate, sim.onsetRate, 1e-6)), brightness: clamp(Math.min(ref.timbre.centroid, sim.timbre.centroid) / Math.max(ref.timbre.centroid, sim.timbre.centroid, 1))}; };
+      let sim = await renderSim(this.eq), before = score(sim), after = null;
+      if (match) {
+        const env = ref.timbre.env, NB = env.bands.length, CENT = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 12000];
+        for (let pass = 0; pass < 2; pass++) {
+          const d = diffs(sim), fc = b => env.f0 * (env.f1 / env.f0) ** ((b + .5) / NB);
+          const per = CENT.map(F => { const sel = d.filter((_, b) => Math.abs(Math.log2(fc(b) / F)) <= .5); return sel.length ? sel.reduce((a, v) => a + v, 0) / sel.length : 0; });
+          const mean = per.reduce((a, v) => a + v, 0) / per.length, old = this.eq || CENT.map(f => [f, 0]);
+          this.eq = CENT.map((f, i) => [f, +clamp(old[i][1] + clamp(per[i] - mean, -9, 9) * .8, -15, 15).toFixed(1)]);
+          sim = await renderSim(this.eq);
+        }
+        after = score(sim);
+        this.sim.eq = this.eq; APP.arranger?.setGroupEq('ref', this.eq);
+      }
+      this.similarity = {...(after || before), before: after ? before : null, eq: this.eq, seconds: secs, at: new Date().toISOString()};
+      this.persist(); if (!quiet) APP.toast(after ? `相似度已评估 · 频谱匹配 EQ 后音色包络 ${Math.round(before.timbre * 100)}% → ${Math.round(after.timbre * 100)}%` : '相似度已评估');
     } catch (err) { console.warn(err); if (!quiet) APP.toast(`相似度评估失败：${err.message || err}`); }
     this.evaluating = false; this.render();
   }
