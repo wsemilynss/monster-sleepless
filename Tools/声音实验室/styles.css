@@ -839,7 +839,7 @@ body[data-module="arrange"] .studio-content { padding: 0; overflow: hidden; disp
 .rg-edge { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--rc) 40%, transparent)); }
 body[data-workspace="arrange"][data-deck="open"] .compare-panel:not(.is-floating) { display: none; }
 .brand strong, .sound-button span, .layout-menu summary span { white-space: nowrap; }
-@media (max-width: 1120px) { .brand > div { display: none; } .layout-menu summary span { display: none; } .layout-menu summary { padding: 0 11px; } }
+@media (max-width: 1120px) { .brand > div { display: none; } .layout-menu summary span { display: none; } .layout-menu summary { padding: 0 11px; } .compare-panel .panel-head .legend { display: none; } }
 @media (max-width: 960px) and (min-width: 761px) { .sound-button span { display: none; } .sound-button { padding: 0 11px; } .top-actions { gap: 5px; } .ghost { padding: 0 11px; } }
 .arr-split { flex: 0 0 7px; cursor: row-resize; position: relative; background: rgba(35, 32, 50, .03); touch-action: none; }
 .arr-split::after { content: ''; position: absolute; left: 50%; top: 2px; width: 40px; height: 3px; margin-left: -20px; border-radius: 99px; background: rgba(35, 32, 50, .18); }
