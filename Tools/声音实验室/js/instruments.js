@@ -425,7 +425,7 @@ function playBowed(ctx, out, inst, p, n, x) {
   hp.type = 'highpass'; hp.frequency.value = inst.hp || 80; lp.type = 'lowpass'; lp.frequency.value = lerp(1800, 9000, p.bright) * (.8 + p.pressure * .4); lp.Q.value = .5;
   const form = peaking(ctx, inst.formants, .6 + p.pressure * .5, hp); form.connect(lp); lp.connect(voice); voice.connect(out); nodes.push(form);
   const att = lerp(.02, .45, p.attack) * (1.2 - p.pressure * .4);
-  env(voice.gain, n.when, p.level * (.3 + n.vel * .7) * .2, att, .3, .85, rel, end);
+  env(voice.gain, n.when, p.level * (.3 + n.vel * .7) * .34, att, .3, .85, rel, end);
   const prev = x.prev != null && x.prevEnd != null && n.when - x.prevEnd < .25 ? x.prev : null;
   const count = inst.ensemble || 1;
   for (let v = 0; v < count; v++) {
@@ -455,7 +455,7 @@ function playWind(ctx, out, inst, p, n, x) {
   if (inst.formants) { post = peaking(ctx, inst.formants, 1, lp); nodes.push(post); }
   post.connect(voice); voice.connect(out);
   const att = lerp(.015, .25, p.attack);
-  env(voice.gain, n.when, p.level * (.3 + n.vel * .7) * (inst.reed ? .1 : .22), att, .2, .9, rel, end);
+  env(voice.gain, n.when, p.level * (.3 + n.vel * .7) * (inst.reed ? .2 : .55), att, .2, .9, rel, end);
   const pitches = [[0, 1]];
   if (inst.chord && p.harmony > .05) inst.chord.slice(1).forEach((iv, i) => pitches.push([iv, p.harmony * (i ? .45 : .7)]));
   for (const [iv, w] of pitches) {
