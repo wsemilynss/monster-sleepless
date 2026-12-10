@@ -278,7 +278,7 @@ function setWorkspace(ws, quiet = false) {
   if (ws === 'stage') { B.dataset.deck = 'closed'; col('visual', true); col('sound', true); col('research', true); col('compare', true); col('timeline', true); }
   else {
     col('visual', false); col('sound', false); col('research', false); col('timeline', false);
-    if (ws === 'design') { col('compare', false); }
+    if (ws === 'design') { const open = document.body.dataset.deck === 'open', c = panels.get('compare'); col('compare', open); if (c) c.auto = open; }
     if (ws === 'arrange') { col('compare', true); openDeck('arrange'); }
     if (ws === 'compare') { col('compare', false); openDeck(window.SoundLab?.production?.module || 'arrange'); }
   }
