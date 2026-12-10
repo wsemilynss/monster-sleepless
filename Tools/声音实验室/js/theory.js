@@ -167,14 +167,14 @@ function eastSvg() {
   s += `<text class="dg-ls" x="${cx}" y="${cy - 4}" text-anchor="middle">以 3 : 2 相生</text><text class="dg-ls" x="${cx}" y="${cy + 12}" text-anchor="middle">宫→徵→商→羽→角</text>`;
   s += `<text class="dg-t" x="360" y="40">与十二平均律的偏差（音分）</text>`;
   cents.forEach((c, i) => { const dv = c - et[i], y = 70 + i * 40; s += `<text class="dg-l" x="360" y="${y + 14}">${names[i]}</text><text class="dg-ls" x="392" y="${y + 14}">${c}¢</text><line class="dg-axis" x1="520" y1="${y}" x2="520" y2="${y + 22}"/><rect class="dg-dev" x="${dv >= 0 ? 520 : 520 + dv * 8}" y="${y + 5}" width="${Math.max(1.5, Math.abs(dv) * 8)}" height="12" rx="3"/><text class="dg-ls" x="${560 + Math.abs(dv) * 8}" y="${y + 15}">${dv > 0 ? '+' : ''}${dv}¢</text>`; });
-  s += `<text class="dg-ls" x="360" y="290">三分损益：商 +4¢ · 角 +8¢ · 徵 +2¢ · 羽 +6¢；角（408¢）比纯律大三度（386¢）更宽、更明亮</text>`;
+  s += `<text class="dg-ls" x="360" y="290">商 +4¢ · 角 +8¢ · 徵 +2¢ · 羽 +6¢；角 408¢ 宽于纯律大三度 386¢</text>`;
   s += `<text class="dg-t" x="740" y="40">腔韵：一个音内部的流动</text>`;
   const curve = (y, d, label, sub) => `<path class="dg-aud" d="${d}" transform="translate(740 ${y})"/><text class="dg-l" x="900" y="${y + 6}">${label}</text><text class="dg-ls" x="900" y="${y + 22}">${sub}</text>`;
   s += curve(80, 'M0 20 C20 20 30 0 60 0 L140 0', '绰', '自下滑入');
   s += curve(140, 'M0 0 C20 0 30 20 60 20 L140 20', '注', '自上滑落');
   s += curve(200, 'M0 10 L40 10 C50 2 58 18 66 10 C74 2 82 18 90 10 C98 4 106 16 114 10 L140 10', '吟', '迟到、渐弱的颤动');
   s += curve(260, 'M0 10 L30 10 C40 -4 52 24 64 -4 C76 24 88 -4 100 18 L140 10', '猱', '幅度更大的揉动');
-  s += `<text class="dg-ls" x="740" y="330">本页：古琴 / 古筝的「滑音 · 绰」「揉弦」旋钮即是这些曲线</text></svg>`;
+  s += `<text class="dg-ls" x="740" y="330">古琴 / 古筝的「滑音」「揉弦」旋钮即这些曲线</text></svg>`;
   return s;
 }
 function banyan() {
