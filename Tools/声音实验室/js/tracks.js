@@ -113,6 +113,7 @@ class Arranger {
         </div>
       </div>
     </div>
+    <div class="arr-split" id="arrSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="拖动调整编辑区高度 · 双击收起 / 展开" aria-label="编辑区高度"></div>
     <div class="arr-editor" id="arrEditor">
       <div class="ed-tabs" role="tablist"><button type="button" role="tab" data-ed="smart" aria-selected="true">音色编辑</button><button type="button" role="tab" data-ed="roll" aria-selected="false">钢琴卷帘</button>
         <div class="ed-roll-tools" id="rollTools"><label>网格<select id="rollGrid"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25" selected>1/16</option><option value=".3333333">1/8 三连</option></select></label><button type="button" class="mini-btn" id="rollQuant">量化</button><button type="button" class="mini-btn" data-tr="-12">−8va</button><button type="button" class="mini-btn" data-tr="-1">−1</button><button type="button" class="mini-btn" data-tr="1">＋1</button><button type="button" class="mini-btn" data-tr="12">＋8va</button><span class="roll-hint">单击添加 · 拖动移动 · 拖右缘改时值 · 双击删除 · 底栏拖力度</span></div>
@@ -161,9 +162,25 @@ class Arranger {
     $('#arrRows').addEventListener('dblclick', e => this.laneDouble(e));
     $('#arrRows').addEventListener('click', e => this.headClick(e));
     $('#arrRuler').addEventListener('pointerdown', e => this.rulerPointer(e));
+    this.bindSplit();
     window.addEventListener('keydown', e => this.keys(e), true);
     window.addEventListener('keyup', e => this.keyUp(e), true);
     window.addEventListener('blur', () => this.allOff());
+  }
+  /* 编曲区 ⇅ 编辑区 分隔条：拖动伸缩，双击收起 / 展开 */
+  bindSplit() {
+    const host = $('#moduleArrange'), split = $('#arrSplit');
+    const apply = () => host.style.setProperty('--ed-h', `${this.p.edCollapsed ? 34 : clamp(this.p.edH || 200, 120, 520)}px`);
+    apply();
+    split.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId);
+      const y0 = e.clientY, h0 = this.p.edCollapsed ? 34 : (this.p.edH || 200), max = host.clientHeight - 150;
+      const move = ev => { this.p.edCollapsed = false; this.p.edH = clamp(h0 + (y0 - ev.clientY), 120, Math.max(140, max)); apply(); if (this.editorTab === 'roll') this.roll.draw(); };
+      const up = () => { split.removeEventListener('pointermove', move); split.removeEventListener('pointerup', up); this.save(); this.fpKey = ''; };
+      split.addEventListener('pointermove', move); split.addEventListener('pointerup', up);
+    });
+    split.addEventListener('dblclick', () => { this.p.edCollapsed = !this.p.edCollapsed; apply(); this.save(); });
+    split.addEventListener('keydown', e => { const d = {ArrowUp: 16, ArrowDown: -16}[e.key]; if (!d) return; e.preventDefault(); this.p.edCollapsed = false; this.p.edH = clamp((this.p.edH || 200) + d, 120, 520); apply(); this.save(); });
   }
   toast(m) { const el = $('#toast'); if (!el) return; el.textContent = m; el.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => el.classList.remove('show'), 3400); }
   openArrange() { document.body.dataset.deck = 'open'; if (document.body.dataset.view !== 'studio') APP.setView('studio'); APP.production.setModule('arrange'); }
