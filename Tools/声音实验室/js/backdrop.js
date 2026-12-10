@@ -159,7 +159,7 @@ class Backdrop {
       prev = pick[0];
       const deg = pick[0], rootPc = (keyRoot + scale[deg]) % 12, majorQ = pick[3] === 'M';
       let iv = majorQ ? [0, 4, 7] : [0, 3, 7], suffix = majorQ ? '' : 'm';
-      if (C < .03) { iv = [0, 2, 7]; suffix = 'sus2'; }
+      if (C < .03 && k > 0) { iv = [0, 2, 7]; suffix = 'sus2'; }
       else if (C > .13) { const seventh = majorQ ? (deg === 4 && !minor ? 10 : 11) : 10; iv = [...iv, seventh, 14]; suffix = majorQ ? (seventh === 10 ? '9' : 'maj9') : 'm9'; }
       else if (C > .07) { const seventh = majorQ ? (deg === 4 && !minor ? 10 : 11) : 10; iv = [...iv, seventh]; suffix = majorQ ? (seventh === 10 ? '7' : 'maj7') : 'm7'; }
       if (lydian && deg === 3 && majorQ) { iv = [0, 4, 6, 11]; suffix = 'maj7♯11'; }
@@ -225,6 +225,8 @@ class Backdrop {
   }
   frame(now) {
     if (!this.active) { if (this.nodes) this.teardownAudio(); return; }
+    /* 主体根音改变（音高关系 / 参考音频）时，背景和弦随之移调 */
+    if (this._root !== this.config.rootMidi) { this._root = this.config.rootMidi; this.derive(); this.chordIdx = -1; this.renderRecognition(); }
     if (this.kind === 'video' && now - this.lastAna > 450) { this.lastAna = now; const before = this.chords.map(c => c.name).join(); this.analyse(false); if (this.chords.map(c => c.name).join() !== before) APP.arranger?.render(); }
     if (now - (this._ui || 0) > 300) { this._ui = now; this.renderRecognition(); }
     const A = this.audio; if (!A.ctx) return;

@@ -1117,3 +1117,8 @@ body[data-stems="on"] .studio-deck { box-shadow: 0 0 0 2px rgba(201, 80, 95, .45
 .ref-eq i { position: relative; display: block; }
 .ref-eq i b { position: absolute; left: 20%; right: 20%; border-radius: 2px; background: var(--identity); }
 .ref-eq small { position: absolute; bottom: -11px; left: 0; right: 0; text-align: center; font: 8px var(--mono); }
+/* 导入背景时：液态玻璃更不透明一些，保证文字在深色 / 纷繁背景上可读 */
+body[data-backdrop="on"] .panel.glass { background: var(--lg-grain), linear-gradient(165deg, rgba(255, 255, 255, .9), rgba(255, 255, 255, .8) 50%, rgba(255, 255, 255, .86)); background-size: 140px 140px, auto; }
+body[data-backdrop="on"] .glass:not(.panel):not(.menu-pop), body[data-backdrop="on"] .ghost, body[data-backdrop="on"] .icon:not(.tiny), body[data-backdrop="on"] .view-switch { background: var(--lg-grain), linear-gradient(155deg, rgba(255, 255, 255, .88), rgba(255, 255, 255, .74)); background-size: 140px 140px, auto; }
+body[data-backdrop="on"] .studio-deck.glass { background: var(--lg-grain), linear-gradient(170deg, rgba(253, 252, 254, .95), rgba(250, 248, 252, .9)); background-size: 140px 140px, auto; }
+body[data-backdrop="on"] .presence { color: #f4f1f8; text-shadow: 0 1px 6px rgba(0, 0, 0, .45); }

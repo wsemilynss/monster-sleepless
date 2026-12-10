@@ -423,10 +423,10 @@ class Reference {
     ctx.fillStyle = '#232032'; ctx.fillRect(pos * w - .5, 0, 1.5, h);
     $('#refTime').textContent = `${fmtT(this.playerReady() ? el.currentTime : 0)} / ${fmtT(this.clip.duration)}`;
   }
-  frame(now) { if (!this.clip || $('#refCard')?.hidden) return; if (now - (this._w || 0) > 120) { this._w = now; if (this.playerReady() && !this.audio.mediaElement.paused) this.drawWave(); } }
+  frame(now) { if (!this.clip || $('#refCard')?.hidden) return; const playing = this.playerReady() && !this.audio.mediaElement.paused; if (now - (this._w || 0) > (playing ? 120 : 700)) { this._w = now; this.drawWave(); } }
   /* ---------- 研究报告 / 工程文件 ---------- */
   summary() { return this.res ? {name: this.clip?.name, tempo: this.res.tempo, key: `${NAMES[this.res.key.root]} ${this.res.key.mode === 'major' ? '大调' : '小调'}`, keyConf: this.res.key.conf, duration: this.res.duration, chords: this.res.chords.filter(c => c.root >= 0).map(chordName), melody: this.res.melody.length, drums: this.res.drums.length, timbre: this.res.timbre, shares: this.res.shares, width: this.res.width, onsetRate: this.res.onsetRate, similarity: this.similarity, applied: !!this.prev, strength: this.opts.strength, targets: this.targets(), curve: this.res.curve} : null; }
-  async serialize() { if (!this.clip) return null; return {clip: await SL.Clips.serialize(this.clip.id), result: this.res, similarity: this.similarity, prev: this.prev, eq: this.eq, opts: {...this.opts}, ab: this.ab}; }
+  async serialize(savedClips = null) { if (!this.clip) return null; const c = this.clip, clip = savedClips?.has(c.id) ? {id: c.id, name: c.name, type: c.type} : await SL.Clips.serialize(c.id); return {clip, result: this.res, similarity: this.similarity, prev: this.prev, eq: this.eq, opts: {...this.opts}, ab: this.ab}; }
   async restore(rec) {
     if (this.audio.activeSource === 'file') this.audio.stopExternal();
     Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, prev: null, eq: null, monitor: null});

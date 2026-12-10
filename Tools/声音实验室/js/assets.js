@@ -60,7 +60,7 @@ const Clips = {
     pending.set(id, p); return p;
   },
   async serialize(id) { const c = clips.get(id) || await Clips.ensure(id); return c ? {id: c.id, name: c.name, type: c.type, data: await toDataUrl(c.bytes, c.type)} : null; },
-  async restore(rec) { if (!rec?.data) return null; if (clips.has(rec.id)) return clips.get(rec.id); return register({id: rec.id, name: rec.name, type: rec.type, bytes: await fromDataUrl(rec.data)}); },
+  async restore(rec) { if (!rec) return null; if (clips.has(rec.id)) return clips.get(rec.id); if (!rec.data) return Clips.ensure(rec.id); return register({id: rec.id, name: rec.name, type: rec.type, bytes: await fromDataUrl(rec.data)}); },
   /* 片段可见部分的波形（0–1，n 个点） */
   window(clip, offset, seconds, n = 120) {
     const out = new Float32Array(n); if (!clip) return out;

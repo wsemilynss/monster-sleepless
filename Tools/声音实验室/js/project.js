@@ -48,7 +48,7 @@ class Project {
       arrangement: arr?.getProject() || null, clips,
       importObject: imp.active && imp.source ? {...imp.source, blend: A.engine.imported?.blend ?? 1, overlay: A.engine.imported?.showOverlay !== false} : null,
       backdrop: await A.backdrop?.serialize() || null,
-      reference: await A.reference?.serialize() || null,
+      reference: await A.reference?.serialize(seen) || null,
       state: {memories: A.engine.memories.map(m => ({...m})), anchor: {...A.config.anchor}},
       research: {ratings: {...A.ratings}, note: $('#responseNote')?.value || '', trialId: $('#trialId')?.value || '', device: $('#deviceSelect')?.value || '', responses: A.store.responses, trials: A.store.trials.slice(-10)}
     };
