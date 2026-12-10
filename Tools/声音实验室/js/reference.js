@@ -366,7 +366,7 @@ class Reference {
       let sim = await renderSim(this.eq), before = score(sim), after = null;
       if (match) {
         const env = ref.timbre.env, NB = env.bands.length, CENT = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 12000];
-        for (let pass = 0; pass < 2; pass++) {
+        for (let pass = 0; pass < 3; pass++) {
           const d = diffs(sim), fc = b => env.f0 * (env.f1 / env.f0) ** ((b + .5) / NB);
           const per = CENT.map(F => { const sel = d.filter((_, b) => Math.abs(Math.log2(fc(b) / F)) <= .5); return sel.length ? sel.reduce((a, v) => a + v, 0) / sel.length : 0; });
           const mean = per.reduce((a, v) => a + v, 0) / per.length, old = this.eq || CENT.map(f => [f, 0]);
