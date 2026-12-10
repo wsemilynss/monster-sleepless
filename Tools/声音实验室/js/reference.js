@@ -186,17 +186,17 @@ const inv = {atk: A => Math.sqrt(clamp((A - .001) / 2.2)), dec: D => Math.sqrt(c
 
 class Reference {
   constructor() {
-    Object.assign(this, {app: APP, audio: APP.audio, config: APP.config, clip: null, file: null, res: null, sim: null, sim2: null, busy: false, monitor: null, prev: null, similarity: null, ab: 'sim'});
+    Object.assign(this, {app: APP, audio: APP.audio, config: APP.config, clip: null, file: null, res: null, sim: null, busy: false, monitor: null, prev: null, similarity: null, eq: null, ab: 'sim'});
     let saved = null; try { saved = JSON.parse(localStorage.getItem('living-sound-reference-v1') || 'null'); } catch {}
     this.opts = {strength: .6, auto: true, tempo: true, monitor: true, volume: .8, loop: true, ...(saved?.opts || {})};
     this.bind(); this.syncControls();
     if (saved?.clipId) this.restoreSaved(saved.clipId);
   }
-  persist() { try { localStorage.setItem('living-sound-reference-v1', JSON.stringify({opts: this.opts, clipId: this.clip?.id || null})); } catch {} if (this.clip && this.res) SL.Assets.put({id: ASSET_ID, kind: 'reference', clipId: this.clip.id, result: this.res, similarity: this.similarity, prev: this.prev}); }
+  persist() { try { localStorage.setItem('living-sound-reference-v1', JSON.stringify({opts: this.opts, clipId: this.clip?.id || null})); } catch {} if (this.clip && this.res) SL.Assets.put({id: ASSET_ID, kind: 'reference', clipId: this.clip.id, result: this.res, similarity: this.similarity, prev: this.prev, eq: this.eq}); }
   async restoreSaved(clipId) {
     const rec = await SL.Assets.get(ASSET_ID), clip = await SL.Clips.ensure(clipId); if (!clip) return;
     this.clip = clip; this.file = new File([clip.bytes], clip.name, {type: clip.type});
-    if (rec?.clipId === clipId && rec.result) { this.res = rec.result; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.sim = this.simulate(this.res); }
+    if (rec?.clipId === clipId && rec.result) { this.res = rec.result; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; this.sim = this.simulate(this.res); }
     this.render();
   }
   /* ---------- 绑定 ---------- */
@@ -257,7 +257,7 @@ class Reference {
   async analyzeClip(clip, opts = {}) {
     if (this.busy) return; this.busy = true; this.clip = clip; this.file ||= new File([clip.bytes], clip.name, {type: clip.type});
     if (opts.fromTrack) { if (!this.playerReady()) this.file = new File([clip.bytes], clip.name, {type: clip.type}); APP.setView?.('lab'); this.openInputTab(); }
-    this.res = null; this.sim = null; this.similarity = null; this.render(); this.progress(0, '准备 · 重采样为 22.05 kHz 单声道…');
+    this.res = null; this.sim = null; this.similarity = null; this.eq = null; this.render(); this.progress(0, '准备 · 重采样为 22.05 kHz 单声道…');
     try {
       const x = await monoAt(clip.buffer);
       const res = await runWorker(x, p => this.progress(p, p < .85 ? '识别中 · 频谱 / 音高 / 音级…' : '识别中 · 速度 / 和弦 / 音符…'));
@@ -286,7 +286,7 @@ class Reference {
     const tex = []; if (res.shares.texture > .18) for (const b of res.bars) if (b.level > .25) { const r = 48 + keyRoot; tex.push({t: q(B(b.t)), d: Math.max(1, q(b.d * bps) - .1), m: r, v: clamp(b.level * .8, .2, .8)}, {t: q(B(b.t)), d: Math.max(1, q(b.d * bps) - .1), m: r + 7, v: clamp(b.level * .6, .15, .7)}); }
     const A = clamp(T.attack, .003, 1.2), D = clamp(T.decay, .05, 2), sus = clamp(T.sustain, .05, 1), rel = clamp(T.decay * 1.2, .05, 2.5);
     const kickTune = 0, hatTone = clamp((T.centroid / 2400 - .5), 0, 1);
-    return {bpm, offsetBeats: S, beats, ab: this.ab, tracks: [
+    return {bpm, offsetBeats: S, beats, ab: this.ab, eq: this.eq, tracks: [
       {role: '旋律', name: '模拟 · 旋律', inst: 'resynth', color: '#7fa7c9', notes: melody, vol: .8, react: .6,
         profile: {harm: T.harm || [1, .5, .33, .25, .2, .16, .13, .1], noiseHz: clamp(T.centroid * 1.4, 400, 9000), noiseQ: .9, vibHz: T.vibHz || 5.2, vibCt: T.vibCt || 0, label: '旋律谐波谱'},
         params: {level: .8, bright: .5, body: .5, atk: inv.atk(A), dec: inv.dec(D), sus, rel: inv.rel(rel), noise: clamp(T.flatness * 1.3, 0, .8), vibrato: T.vibCt > 4 ? 1 : 0}},
@@ -343,7 +343,7 @@ class Reference {
     if (this.prev) this.revert(true);
     if (this.audio.activeSource === 'file') { this.audio.stopExternal(); this.config.source = 'synth'; }
     APP.arranger?.hasGroup('ref') && APP.arranger.removeGroup('ref');
-    Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, monitor: null});
+    Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, eq: null, monitor: null});
     SL.Assets.del(ASSET_ID); this.persist(); APP.syncUI?.(); this.render(); APP.toast('参考音频已移除');
   }
   /* 相似度：离线渲染模拟的前 20 秒（含频谱匹配 EQ），用同一套分析与参考逐项比较；
@@ -424,15 +424,15 @@ class Reference {
   frame(now) { if (!this.clip || $('#refCard')?.hidden) return; if (now - (this._w || 0) > 120) { this._w = now; if (this.playerReady() && !this.audio.mediaElement.paused) this.drawWave(); } }
   /* ---------- 研究报告 / 工程文件 ---------- */
   summary() { return this.res ? {name: this.clip?.name, tempo: this.res.tempo, key: `${NAMES[this.res.key.root]} ${this.res.key.mode === 'major' ? '大调' : '小调'}`, keyConf: this.res.key.conf, duration: this.res.duration, chords: this.res.chords.filter(c => c.root >= 0).map(chordName), melody: this.res.melody.length, drums: this.res.drums.length, timbre: this.res.timbre, shares: this.res.shares, width: this.res.width, onsetRate: this.res.onsetRate, similarity: this.similarity, applied: !!this.prev, strength: this.opts.strength, targets: this.targets(), curve: this.res.curve} : null; }
-  async serialize() { if (!this.clip) return null; return {clip: await SL.Clips.serialize(this.clip.id), result: this.res, similarity: this.similarity, prev: this.prev, opts: {...this.opts}, ab: this.ab}; }
+  async serialize() { if (!this.clip) return null; return {clip: await SL.Clips.serialize(this.clip.id), result: this.res, similarity: this.similarity, prev: this.prev, eq: this.eq, opts: {...this.opts}, ab: this.ab}; }
   async restore(rec) {
     if (this.audio.activeSource === 'file') this.audio.stopExternal();
-    Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, prev: null, monitor: null});
+    Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, prev: null, eq: null, monitor: null});
     if (!rec?.clip) { this.persist(); this.render(); return; }
     Object.assign(this.opts, rec.opts || {}); this.ab = rec.ab || 'sim'; this.syncControls();
     const clip = await SL.Clips.restore(rec.clip); if (!clip) return;
     this.clip = clip; this.file = new File([clip.bytes], clip.name, {type: clip.type});
-    this.res = rec.result || null; this.similarity = rec.similarity || null; this.prev = rec.prev || null; if (this.res) this.sim = this.simulate(this.res);
+    this.res = rec.result || null; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; if (this.res) this.sim = this.simulate(this.res);
     this.persist(); this.render();
   }
 }
