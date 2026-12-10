@@ -175,13 +175,13 @@ class Arranger {
     apply();
     split.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId);
-      const y0 = e.clientY, h0 = this.p.edCollapsed ? 34 : #arrEditor.offsetHeight, max = host.clientHeight - 150;
+      const y0 = e.clientY, h0 = this.p.edCollapsed ? 34 : $('#arrEditor').offsetHeight, max = host.clientHeight - 150;
       const move = ev => { this.p.edCollapsed = false; this.p.edH = clamp(h0 + (y0 - ev.clientY), 120, Math.max(140, max)); apply(); if (this.editorTab === 'roll') this.roll.draw(); };
       const up = () => { split.removeEventListener('pointermove', move); split.removeEventListener('pointerup', up); this.save(); this.fpKey = ''; };
       split.addEventListener('pointermove', move); split.addEventListener('pointerup', up);
     });
     split.addEventListener('dblclick', () => { this.p.edCollapsed = !this.p.edCollapsed; apply(); this.save(); });
-    split.addEventListener('keydown', e => { const d = {ArrowUp: 16, ArrowDown: -16}[e.key]; if (!d) return; e.preventDefault(); this.p.edCollapsed = false; this.p.edH = clamp(#arrEditor.offsetHeight + d, 120, 520); apply(); this.save(); });
+    split.addEventListener('keydown', e => { const d = {ArrowUp: 16, ArrowDown: -16}[e.key]; if (!d) return; e.preventDefault(); this.p.edCollapsed = false; this.p.edH = clamp($('#arrEditor').offsetHeight + d, 120, 520); apply(); this.save(); });
   }
   toast(m) { const el = $('#toast'); if (!el) return; el.textContent = m; el.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => el.classList.remove('show'), 3400); }
   openArrange() { document.body.dataset.deck = 'open'; if (document.body.dataset.view !== 'studio') APP.setView('studio'); APP.production.setModule('arrange'); }
