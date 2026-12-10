@@ -25,6 +25,20 @@ const PHYS = {
   silk:    {transmission: .14, roughness: .32, ior: .05, dispersion: .18, scatter: .45, clearcoat: .3, aniso: 1, grain: .15, absorb: .05, glow: .1, elastic: .26, density: .3, pattern: 9, model: 'silk'},
   jelly:   {transmission: .62, roughness: .08, ior: .35, dispersion: .12, scatter: .78, clearcoat: .85, aniso: 0, grain: .05, absorb: .1, glow: .58, elastic: 1, density: .35, pattern: 10, model: 'bloop'}
 };
+/* 实际材质 = 基础光学 + 材质微调 + 色彩透明度。透明度把材质推向「清透」：透射↑，散射 / 吸光 / 颗粒↓ */
+function physOf(c) {
+  const base = PHYS[c.material] || PHYS.jelly, t = c.matTune || {}, T = clamp(c.transparency || 0), p = {...base};
+  p.roughness = clamp(base.roughness + (t.roughness || 0) * .5, .005, 1);
+  p.ior = clamp(base.ior + (t.ior || 0) * .45, 0, 1);
+  p.dispersion = clamp(base.dispersion + (t.dispersion || 0) * .6, 0, 1);
+  p.absorb = clamp(base.absorb + (t.absorb || 0) * .6, 0, 1);
+  p.transmission = lerp(p.transmission, .985, T);
+  p.scatter *= 1 - T * .75; p.absorb *= 1 - T * .7; p.grain *= 1 - T * .5; p.glow *= 1 - T * .4;
+  p.clarity = T;
+  return p;
+}
+/* 透明度足够高时，不透明材质的默认音色换成它的「透明对应」 */
+const CLEAR_OF = {stone: 'muted', felt: 'muted', ceramic: 'glass', silk: 'glass', marimba: 'glass', purr: 'bubble'};
 
 /* 声音模型：[频率比, 增益, 衰减倍率]。参照 macOS 提示音的「短、干净、有音高、带一点弹性」 */
 const MODELS = {
@@ -81,6 +95,7 @@ const VD_META = {
   size: {name: '尺寸', en: 'SIZE'}, aspect: {name: '长宽比', en: 'ASPECT', norm: v => clamp((v - .5) / 1.5)},
   transmission: {name: '透射', en: 'TRANSMISSION', group: 'material'}, gloss: {name: '光泽', en: 'GLOSS', group: 'material'}, roughness: {name: '粗糙', en: 'ROUGHNESS', group: 'material'},
   dispersion: {name: '色散', en: 'DISPERSION', group: 'material'}, scatter: {name: '散射', en: 'SCATTER', group: 'material'}, grain: {name: '颗粒', en: 'GRAIN', group: 'material'},
+  clarity: {name: '透明度', en: 'CLARITY', group: 'material', norm: v => clamp(.5 + v * .5)},
   elastic: {name: '弹性', en: 'ELASTIC', group: 'deformation'}, density: {name: '密度', en: 'DENSITY', group: 'material'}, absorb: {name: '吸光', en: 'ABSORB', group: 'material'}, clearcoat: {name: '清漆', en: 'CLEARCOAT', group: 'material'}, aniso: {name: '各向异性', en: 'ANISO', group: 'material'},
   L: {name: '明度', en: 'OKLCH L', group: 'centroid', norm: v => clamp((v - .35) / .6)}, C: {name: '彩度', en: 'OKLCH C', group: 'chromatic', norm: v => clamp(v / .22)}, h: {name: '色相', en: 'HUE', unit: '°', norm: v => v / 360},
   warm: {name: '色温', en: 'WARMTH', norm: v => clamp(v * .5 + .5)},
@@ -98,10 +113,10 @@ const vdNorm = (key, value) => VD_META[key]?.norm ? VD_META[key].norm(value) : c
 const RECIPES = {
   pitch:   {name: '音高', en: 'PITCH', low: '低沉', high: '明亮', terms: [['size', -.62], ['L', .5], ['inflate', -.18]], hint: '越大越低、越亮越高'},
   bounce:  {name: 'Q弹', en: 'BOUNCE', low: '硬挺', high: 'Q弹', terms: [['elastic', .62], ['softness', .5], ['density', -.2]], hint: '弹性 × 柔软 → 下滑音高与果冻颤音'},
-  body:    {name: '饱满', en: 'BODY', low: '轻薄', high: '饱满', terms: [['inflate', .52], ['size', .38], ['scatter', .26], ['absorb', .14]], hint: '体积与次表面散射 → 低中频与 Sub'},
-  warmth:  {name: '温润', en: 'WARMTH', low: '清冷', high: '温润', terms: [['warm', .46], ['lightWarm', .3], ['scatter', .22], ['gloss', -.22]], hint: '暖色、暖光、柔散射 → 低通与偶次谐波'},
-  air:     {name: '通透', en: 'AIR', low: '闷', high: '通透', terms: [['transmission', .56], ['gloss', .3], ['L', .26], ['absorb', -.24]], hint: '透射与光泽 → 高频空气感'},
-  sparkle: {name: '光泽', en: 'SPARKLE', low: '哑光', high: '闪亮', terms: [['gloss', .4], ['lightI', .36], ['dispersion', .34], ['clearcoat', .18], ['lightEl', .14]], hint: '高光、光强、色散与光源高度 → 铃音分音；光源方位 → 高光声像'},
+  body:    {name: '饱满', en: 'BODY', low: '轻薄', high: '饱满', terms: [['inflate', .52], ['size', .38], ['scatter', .26], ['absorb', .14], ['clarity', -.24]], hint: '体积与次表面散射 → 低中频与 Sub；越透明越轻'},
+  warmth:  {name: '温润', en: 'WARMTH', low: '清冷', high: '温润', terms: [['warm', .46], ['lightWarm', .3], ['scatter', .22], ['gloss', -.22], ['clarity', -.12]], hint: '暖色、暖光、柔散射 → 低通与偶次谐波'},
+  air:     {name: '通透', en: 'AIR', low: '闷', high: '通透', terms: [['transmission', .56], ['gloss', .3], ['L', .26], ['absorb', -.24]], hint: '透射（含色彩透明度）与光泽 → 高频空气感'},
+  sparkle: {name: '光泽', en: 'SPARKLE', low: '哑光', high: '闪亮', terms: [['gloss', .4], ['lightI', .36], ['dispersion', .34], ['clearcoat', .18], ['lightEl', .14], ['clarity', .16]], hint: '高光、光强、色散、透明度与光源高度 → 铃音分音；光源方位 → 高光声像'},
   grain:   {name: '颗粒', en: 'GRAIN', low: '顺滑', high: '颗粒', terms: [['roughness', .5], ['grain', .56], ['velocity', .14]], hint: '粗糙与颗粒 → 噪声纹理'},
   attack:  {name: '柔和', en: 'SOFT ATTACK', low: '利落', high: '柔和', terms: [['softness', .46], ['scatter', .26], ['gloss', -.2], ['density', -.16]], hint: '平面按钮 = 利落点击；捏捏乐 = 柔软起音'},
   space:   {name: '空间', en: 'SPACE', low: '贴耳', high: '辽远', terms: [['depth', .72], ['room', .46], ['scatter', .08]], hint: '纵深与空间尺度 → 混响与距离'},
@@ -115,7 +130,7 @@ function identityColor(config) {
   return {L: config.lightness, C: config.chroma, h: config.hue};
 }
 function describe(engine) {
-  const c = engine.config, s = engine.state, phys = PHYS[c.material] || PHYS.jelly, shape = SHAPES[c.form.shape] || SHAPES.squircle;
+  const c = engine.config, s = engine.state, phys = physOf(c), shape = SHAPES[c.form.shape] || SHAPES.squircle;
   const morph = clamp(c.form.morph), r = engine.clock ? engine.clock.signals() : {pulse: 0, breath: .5};
   const id = identityColor(c), hueWarm = Math.cos((id.h - 55) * Math.PI / 180) * clamp(id.C / .12, .2, 1.4);
   const inflate = smoothstep(.12, .9, morph), softness = clamp(morph * .72 + phys.elastic * .32 - .04);
@@ -123,7 +138,7 @@ function describe(engine) {
     roundness: lerp(shape.corner, 1, morph * .78), inflate, softness, morph,
     size: clamp((c.form.size - .55) / .9 * (1 + (s.breath - .5) * .08)), aspect: shape.half[0] / shape.half[1],
     transmission: phys.transmission, gloss: 1 - phys.roughness, roughness: phys.roughness, dispersion: phys.dispersion, scatter: phys.scatter, grain: phys.grain,
-    elastic: phys.elastic, density: phys.density, absorb: phys.absorb, clearcoat: phys.clearcoat, aniso: phys.aniso,
+    elastic: phys.elastic, density: phys.density, absorb: phys.absorb, clearcoat: phys.clearcoat, aniso: phys.aniso, clarity: phys.clarity,
     L: id.L, C: id.C, h: id.h, warm: clamp(hueWarm, -1, 1),
     lightI: c.light.intensity, lightWarm: c.light.warmth, lightEl: c.light.elevation, lightAz: c.light.azimuth,
     x: s.position.x, y: s.position.y, depth: clamp((s.depth + .6) / 1.6), room: c.space.roomSize,
@@ -174,14 +189,23 @@ function derive(engine, vd) {
   /* 自动选择需要稳定：候选须持续约 4 秒才切换，避免画面在阈值附近时音色来回跳 */
   const hold = (slot, candidate, sec) => { const st = engine._hold ||= {}, h = st[slot] ||= {value: candidate, cand: candidate, since: engine.time}; if (candidate === h.value) h.cand = candidate; else if (candidate !== h.cand) { h.cand = candidate; h.since = engine.time; } else if (engine.time - h.since > sec || engine.time < h.since) h.value = candidate; return h.value; };
   const fieldModel = hold('model', vd.swarm > .35 || vd.flow > .5 ? 'qin' : vd.L < .5 || vd.warm < -.25 ? 'xiao' : 'qin', 4);
-  out.model = preset ? preset.model : autoField ? fieldModel : (PHYS[c.material] || PHYS.jelly).model;
+  let model = preset ? preset.model : autoField ? fieldModel : (PHYS[c.material] || PHYS.jelly).model;
+  if (!preset && !autoField && (c.transparency || 0) > .6 && CLEAR_OF[model]) model = CLEAR_OF[model];
+  out.model = model;
   out.mode = preset?.mode === 'eastern' || c.musicMode === 'eastern' || autoField ? 'eastern' : c.musicMode;
   out.modeIdx = hold('mode', easternMode(vd), vd.source === 'pet' ? 0 : 3);
   return out;
 }
 const SNAP = [-12, -7, -5, 0, 5, 7, 12];
 function compose(engine, vd, dna) {
-  const c = engine.config, s = engine.state, p = c.synth, f = dna.final, model = MODELS[dna.model] || MODELS.bloop, independent = engine.independentValue();
+  const c = engine.config, s = engine.state, p = c.synth, f = dna.final, independent = engine.independentValue();
+  let model = MODELS[dna.model] || MODELS.bloop;
+  /* 色彩透明度：默认音色逐渐长出玻璃分音、尾音更长、气息更少（与画面变透明同一个量） */
+  const T = clamp(c.transparency || 0);
+  if (T > .03 && !['glass', 'bell', 'muted'].includes(dna.model)) {
+    const rest = [...model.partials.slice(1), ...MODELS.glass.partials.slice(1).map(([r, g, d]) => [r, g * T * .85, d])].sort((a, b) => b[1] - a[1]);
+    model = {...model, name: T > .45 ? `${model.name} · 通透` : model.name, partials: [model.partials[0], ...rest], tail: model.tail + T * .5, click: model.click + T * .12, noise: model.noise * (1 - T * .6)};
+  }
   const shift = SNAP.reduce((best, n) => Math.abs(n - (f.pitch - .5) * 26) < Math.abs(best - (f.pitch - .5) * 26) ? n : best, 0);
   const root = clamp(c.rootMidi + shift, 36, 84);
   /* Q弹：一个弹簧，两种感官。频率与阻尼由「Q弹」决定，写回共享引擎 */
@@ -233,7 +257,7 @@ function compose(engine, vd, dna) {
     sparkle: f.sparkle, sparklePan: clamp(Math.sin(c.light.azimuth * Math.PI / 180) * Math.cos(c.light.elevation * Math.PI / 180) * .8 + pan * .4, -1, 1), width: f.width, motionRate: blend(1, lerp(.6, 1.5, f.motion)), pulseDensity: .3 + f.motion * .7,
     deformation, memory, roughness, activity: s.activity,
     dispersion: vd.dispersion, elasticity: vd.elastic, partialSkew: 1 + vd.dispersion * .012 + vd.roughness * .02, air: lerp(.75, 1.25, f.air), body: lerp(.85, 1.2, f.body),
-    wave: model.wave, transmission: vd.transmission, desaturate: 0, lens: (PHYS[c.material] || {}).ior || 0,
+    wave: model.wave, transmission: vd.transmission, clarity: T, desaturate: 0, lens: physOf(c).ior,
     gain: c.condition === 'onset' ? .42 : 1, dna: f,
     eastern, mode: dna.mode, modeName: eastern ? EAST_MODES[modeIdx].name : c.musicMode === 'atonal' ? '非调性音集' : '调性和弦', modeFeel: eastern ? EAST_MODES[modeIdx].feel : '',
     scale, field: vd.field || 0, swarm: vd.swarm || 0, coherence: vd.flow || 0, flowX: vd.flowX || 0, texture: vd.texture || 0, ambience: f.ambience, autoScore: dna.auto
@@ -247,7 +271,7 @@ function compose(engine, vd, dna) {
   return sound;
 }
 function visualOut(engine, vd, dna, sound) {
-  const c = engine.config, s = engine.state, independent = engine.independentValue(), phys = PHYS[c.material] || PHYS.jelly;
+  const c = engine.config, s = engine.state, independent = engine.independentValue(), phys = physOf(c);
   const mappedL = engine.map('centroid', vd.L, independent), mappedC = engine.map('chromatic', vd.C / .3, independent) * .3;
   return {
     L: clamp(vd.L + (mappedL - vd.L) * .28 * c.linkStrength + (s.breath - .5) * .03, .35, .95),
@@ -313,6 +337,6 @@ const lutColorAt = (pal, u) => {
   return pal.identity;
 };
 
-SL.Vision = {describe, derive, compose, visualOut, palette, lutColorAt, vdNorm};
+SL.Vision = {describe, derive, compose, visualOut, palette, lutColorAt, vdNorm, physOf};
 Object.assign(SL, {PHYS, VOICE_MODELS: MODELS, VOICE_PRESETS: PRESETS, VD_META, DNA_RECIPES: RECIPES, EAST_MODES, easternScale, easternMode, PENTA});
 })();

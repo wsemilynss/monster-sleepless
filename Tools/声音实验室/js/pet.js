@@ -44,6 +44,10 @@ uniform vec4 uEv[8];
 uniform float uEvK[8];
 uniform vec4 uMemP[8];
 uniform float uJelly, uPetK, uGrain, uHaze, uDepth, uTraceT, uBreathRing;
+uniform sampler2D uBgTex;
+uniform vec4 uBgUV;    // 背景图：缩放 xy, 偏移 zw（覆盖式铺满）
+uniform vec4 uBgP;     // 开关, 混合, 虚化 LOD, 淡化
+uniform vec4 uOpt4;    // 透明度, 焦散强度, 阴影减淡, —
 
 const float CAMZ = 6.4;
 const float PETK = 0.6;
@@ -73,7 +77,7 @@ float SZ(){ return uForm.x * (1.0 + 0.09 * BR()); }
 vec2 sph(vec3 ro, vec3 rd, float r){ float b = dot(ro, rd); float h = b * b - dot(ro, ro) + r * r; if (h < 0.0) return vec2(-1.0); h = sqrt(h); return vec2(-b - h, -b + h); }
 
 /* 空间：浅色天幕 + 透视地面（空间尺度决定网格疏密）+ 细点阵，让折射与纵深可见 */
-vec3 bgAt(vec2 s){
+vec3 bgProc(vec2 s){
   vec3 col = mix(uBgBot, uBgTop, clamp(0.56 - 0.42 * s.y, 0.0, 1.0));
   col += uBgGlow * exp(-dot(s, s) * 1.1) * (0.55 + 0.2 * uAmt.y);
   float hz = uRoom.x;
@@ -92,6 +96,41 @@ vec3 bgAt(vec2 s){
   col += vec3(1.0) * hl * 0.05;
   return col;
 }
+/* 导入的背景图 / 视频：镜像延拓，折射到画面外时依然连续；lod = 虚化 */
+vec3 bgImg(vec2 s, float lod){
+  vec2 uv = s * uBgUV.xy + uBgUV.zw;
+  uv = 1.0 - abs(mod(uv, 2.0) - 1.0);
+  return pow(textureLod(uBgTex, uv, lod).rgb, vec3(2.2));
+}
+vec3 bgAtL(vec2 s, float lod){
+  if (uBgP.x > 0.5) {
+    vec3 im = bgImg(s, lod + uBgP.z);
+    im = mix(im, mix(uBgBot, uBgTop, 0.5), uBgP.w);
+    return mix(bgProc(s), im, uBgP.y);
+  }
+  return bgProc(s);
+}
+vec3 bgAt(vec2 s){ return bgAtL(s, 0.0); }
+
+/* 影棚环境：主光柔光箱 + 轮廓光 + 顶光条 + 地面反弹。反射与漫射都从这里取光——玻璃需要「看见」环境才不卡通 */
+vec3 envMap(vec3 d, float rough){
+  vec3 L = normalize(uLight.xyz);
+  float w = rough * rough;
+  vec3 col = mix(uBgBot * 0.78, uBgTop * 1.06, smoothstep(-0.4, 0.65, d.y));
+  if (uBgP.x > 0.5) col = mix(col, bgImg(d.xy * 0.85, 2.0 + rough * 6.0), uBgP.y * 0.7);
+  vec3 ax = normalize(cross(vec3(0.0, 1.0, 0.0), L) + vec3(1e-4, 0.0, 0.0)), ay = normalize(cross(L, ax));
+  float kz = dot(d, L);
+  vec2 kp = vec2(dot(d, ax), dot(d, ay)) / max(kz, 0.05);
+  float soft = 0.05 + w * 1.1;
+  float key = (1.0 - smoothstep(0.3, 0.3 + soft, abs(kp.x))) * (1.0 - smoothstep(0.22, 0.22 + soft, abs(kp.y))) * smoothstep(0.0, 0.2, kz);
+  vec3 R2 = normalize(vec3(-L.x * 0.9 - 0.3, 0.2, -0.7));
+  float rim = smoothstep(0.93 - w * 0.6, 0.995 - w * 0.5, dot(d, R2));
+  float top = smoothstep(0.84 - w * 0.5, 0.97 - w * 0.35, d.y) * (1.0 - smoothstep(0.22, 0.6 + w, abs(d.x)));
+  float energy = mix(1.0, 0.3, w);
+  col += uLightCol * uLight.w * energy * (key * 3.4 + rim * 1.4 + top * 0.9);
+  return col;
+}
+float D_GGX(float NoH, float a){ float a2 = a * a, d = NoH * NoH * (a2 - 1.0) + 1.0; return a2 / (3.14159 * d * d + 1e-5); }
 
 /* ---------- 捏：表面凹陷与太妃糖式拉扯 ---------- */
 vec3 petWarp(vec3 p){
@@ -177,13 +216,27 @@ vec3 petN(vec3 p){
   return normalize(n);
 }
 
-vec3 shade(vec3 pw, vec3 n, vec3 rd, vec2 sp){
+float petAO(vec3 p, vec3 n){
+  float a = max(0.0, 0.07 - petSDF(p + n * 0.07)) + max(0.0, 0.2 - petSDF(p + n * 0.2)) * 0.5;
+  return clamp(1.0 - a * 3.2, 0.4, 1.0);
+}
+/* 出射光线打到主体后方的背景平面，换算回屏幕坐标（D 越大透镜感越强；玻璃球会把背景倒过来——这是真的） */
+vec2 bgProj(vec3 e, vec3 o, vec2 sp, vec2 pp){
+  float D = 2.6 + 2.2 * uRoom.y;
+  o.z = min(o.z, -0.12);
+  vec3 X = e + o * ((-D - e.z) / o.z);
+  return sp + (X.xy / ((CAMZ + D) * uTanF) - pp);
+}
+
+vec3 shade(vec3 pw, vec3 n, vec3 rd, vec2 sp, vec2 pp){
   vec3 q = uRot * petWarp(pw / PETK), no = uRot * n;
   float t = uTime, pat = uOpt3.x;
   float trans = uOpt1.x, rough = uOpt1.y, ior = uOpt1.z, disp = uOpt1.w;
-  float scat = uOpt2.x, coat = uOpt2.y, aniso = uOpt2.z, grain = uOpt2.w, glow = uOpt3.y, absb = uOpt3.z;
+  float scat = uOpt2.x, coat = uOpt2.y, aniso = uOpt2.z, grain = uOpt2.w, glow = uOpt3.y, absb = uOpt3.z, clar = uOpt4.x;
+  /* 微观法线：水的涟漪、矿物的颗粒凹凸、磨砂的细霜 */
   if (pat > 4.5 && pat < 5.5) n = normalize(n + vec3(sin(q.y * 9.0 + t * 2.1) + sin(q.x * 7.0 - t * 1.7), sin(q.x * 8.0 + t * 1.9) + sin(q.z * 6.0 + t * 1.3), 0.0) * 0.06);
-  if (pat > 7.5 && pat < 8.5) n = normalize(n + (vec3(vnoise(q * 14.0), vnoise(q * 14.0 + 5.0), vnoise(q * 14.0 + 9.0)) - 0.5) * 0.4);
+  if (pat > 7.5 && pat < 8.5) n = normalize(n + (vec3(vnoise(q * 14.0), vnoise(q * 14.0 + 5.0), vnoise(q * 14.0 + 9.0)) - 0.5) * 0.45);
+  if (pat > 1.5 && pat < 2.5) n = normalize(n + (vec3(vnoise(q * 48.0), vnoise(q * 48.0 + 3.0), vnoise(q * 48.0 + 7.0)) - 0.5) * 0.14);
   float ndv = clamp(dot(n, -rd), 0.0, 1.0);
   vec3 L = normalize(uLight.xyz); float I = uLight.w;
   float gW = clamp(uGrow.x, 0.0, 1.0) * uScene.y, mW = uMem.x * uScene.z;
@@ -192,21 +245,59 @@ vec3 shade(vec3 pw, vec3 n, vec3 rd, vec2 sp){
   u += 0.2 * gW * (0.55 + 0.45 * sin(q.y * 1.6 + t * 0.35));
   u -= 0.12 * mW;
   vec3 alb = field(u);
-  float wrap = scat * 0.75;
-  float diff = clamp((dot(n, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
-  vec3 amb = mix(uBgBot, uBgTop, 0.5 + 0.5 * n.y);
-  vec3 opaque = alb * (amb * 0.42 + diff * uLightCol * I * 0.5 + 0.08);
-  /* 透射：沿法线偏折背景；色散把 R / B 拉开 */
-  vec2 off = -n.xy * (0.05 + 0.36 * ior) * (1.25 - ndv * 0.5);
-  vec3 tr = vec3(bgAt(sp + off * (1.0 + disp * 0.4)).r, bgAt(sp + off).g, bgAt(sp + off * (1.0 - disp * 0.4)).b);
-  if (rough > 0.3) {
-    vec3 acc = bgAt(sp + off + vec2(0.04, 0.012)) + bgAt(sp + off - vec2(0.024, 0.036)) + bgAt(sp + off + vec2(-0.036, 0.028));
-    tr = mix(tr, acc / 3.0, rough * 0.9); tr = mix(tr, vec3(0.9), rough * 0.2);
+  float eta = 1.02 + 0.9 * ior, f0 = pow((eta - 1.0) / (eta + 1.0), 2.0);
+  float ao = petAO(pw, n);
+  vec3 irr = envMap(n, 1.0);
+  /* 漫射：包裹光照模拟次表面的柔和明暗交界 */
+  float NoL = dot(n, L), wrap = scat * 0.85;
+  float diff = clamp((NoL + wrap) / (1.0 + wrap), 0.0, 1.0);
+  vec3 diffuse = alb * (irr * 0.62 + uLightCol * I * diff * 0.62) * ao;
+  /* 透射：第二次光线步进求出体内厚度与出射面；按 R / G / B 三个折射率分别出射（色散）；Beer–Lambert 吸收给厚处上色 */
+  vec3 transC = vec3(0.0);
+  if (trans > 0.03) {
+    vec3 rr = refract(rd, n, 1.0 / eta), pin = pw + rr * 0.012;
+    float thick = 0.0;
+    for (int i = 0; i < 26; i++) {
+      float d = petSDF(pin);
+      if (d > -0.0015) break;
+      float st = max(-d * 0.92, 0.008);
+      pin += rr * st; thick += st;
+    }
+    vec3 nx = petN(pin);
+    float dsp = disp * 0.075 + 0.003, blurR = rough * rough * 0.22 + rough * 0.025, lod = rough * 6.5;
+    vec3 etas = vec3(eta - dsp, eta, eta + dsp), acc = vec3(0.0);
+    for (int c = 0; c < 3; c++) {
+      float e = etas[c];
+      vec3 r1 = refract(rd, n, 1.0 / e), r2 = refract(r1, -nx, e);
+      float tir = 0.0;
+      if (dot(r2, r2) < 1e-4) { r2 = reflect(r1, -nx); tir = 1.0; }
+      vec2 s2 = bgProj(pin, r2, sp, pp);
+      vec3 smp;
+      if (blurR > 0.004 && uBgP.x < 0.5) smp = (bgAt(s2) + bgAt(s2 + vec2(blurR, blurR * 0.4)) + bgAt(s2 - vec2(blurR * 0.6, blurR)) + bgAt(s2 + vec2(-blurR, blurR * 0.7)) + bgAt(s2 + vec2(blurR * 0.5, -blurR * 0.9))) * 0.2;
+      else smp = bgAtL(s2, lod);
+      smp = mix(smp, envMap(r2, rough), tir * 0.6) * (1.0 - tir * 0.3);
+      acc[c] = smp[c];
+    }
+    float absK = mix(0.12, 3.6, absb) * (1.0 - clar * 0.7);
+    transC = acc * exp(-(vec3(1.0) - clamp(alb * 1.05, 0.0, 1.0)) * absK * thick);
+    /* 磨砂：体内散射把透射光漂成乳白，而不是染成主体色 */
+    transC = mix(transC, vec3(dot(transC, vec3(0.3333))) * 1.04 + irr * 0.05, rough * 0.55);
   }
-  vec3 tint = mix(vec3(1.0), alb * 1.15, clamp(0.55 + absb * 0.4 + (1.0 - ndv) * 0.25, 0.0, 1.0));
-  vec3 col = mix(opaque, tr * tint * 0.92, trans * (1.0 - scat * 0.3));
-  /* 次表面：光在体内散开后的柔亮——以混合而非叠加实现，避免过曝 */
-  col = mix(col, alb * (0.95 + 0.25 * I), scat * (0.25 + 0.4 * pow(ndv, 1.5)) * (0.5 + glow * 0.5));
+  /* 次表面散射：光在体内散开的乳白辉光（果冻 / 青瓷 / 墨） */
+  vec3 sss = alb * (irr * 0.85 + uLightCol * I * (0.3 + 0.55 * clamp(NoL * 0.5 + 0.5, 0.0, 1.0))) * mix(1.0, ao, 0.5) * (1.0 + glow * 0.35);
+  vec3 body = mix(transC, sss, clamp(scat * (1.0 - trans * 0.55) * (1.0 - clar * 0.85), 0.0, 1.0));
+  vec3 base = mix(diffuse, body, trans);
+  /* 全内反射暗边：真实玻璃的轮廓线 */
+  base *= 1.0 - trans * (1.0 - rough) * pow(1.0 - ndv, 2.6) * 0.42;
+  vec3 R = reflect(rd, n);
+  float F = f0 + (max(1.0 - rough, f0) - f0) * pow(1.0 - ndv, 5.0);
+  vec3 col = mix(base, envMap(R, rough) * mix(1.0, ao, 0.6), F);
+  float Fc = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+  col = mix(col, envMap(R, 0.03), Fc * coat * (1.0 - trans * 0.6) * 0.85);
+  vec3 H = normalize(L - rd);
+  float NoH = max(dot(n, H), 0.0), ga = max(rough * rough, 0.0025);
+  col += uLightCol * I * min(D_GGX(NoH, ga) * (f0 + 0.04 * coat) * 0.35, 6.0) * clamp(NoL, 0.0, 1.0);
+  if (aniso > 0.5) { vec3 Tg = normalize(cross(n, normalize(vec3(0.35, 1.0, 0.0)))); float ta = dot(Tg, H); col += uLightCol * I * pow(sqrt(max(1.0 - ta * ta, 0.0)), 70.0) * 0.55 * aniso; }
   float coreR = 0.55 + 0.6 * uLife.y * uScene.x;
   float core = exp(-dot(q.xy, q.xy) / coreR) * (glow * 0.16 + uScene.x * 0.12 * (0.35 + uLife.y)) * mix(1.0, ndv, 0.5);
   col = mix(col, field(0.84) * 1.15, core);
@@ -215,33 +306,21 @@ vec3 shade(vec3 pw, vec3 n, vec3 rd, vec2 sp){
     col = mix(col, field(0.02) * 0.3, pocket * 0.78 * absb);
     col = mix(col, field(0.35) * 0.75, smoothstep(0.3, 0.42, cl) * (1.0 - pocket) * 0.3);
   }
-  vec3 H = normalize(L - rd);
-  float shin = mix(10.0, 240.0, pow(1.0 - rough, 2.0));
-  float spec = pow(max(dot(n, H), 0.0), shin) * mix(0.12, 1.5, 1.0 - rough);
-  if (aniso > 0.5) { vec3 T = normalize(cross(n, normalize(vec3(0.35, 1.0, 0.0)))); float ta = dot(T, H); spec = mix(spec, pow(sqrt(max(1.0 - ta * ta, 0.0)), 70.0) * 0.9, aniso); }
-  col += uLightCol * spec * I;
-  float F = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-  vec3 refl = bgAt(sp + reflect(rd, n).xy * 0.4);
-  col = mix(col, refl * 1.04 + 0.06, F * coat * 0.6);
-  col += uLightCol * pow(max(dot(n, H), 0.0), 700.0) * coat * 1.8 * I;
   float ang = atan(n.y, n.x) * 0.15915 + 0.5;
   vec3 irid = 0.5 + 0.5 * cos(6.2832 * (ang + q.y * 0.05 + t * 0.02 + vec3(0.0, 0.33, 0.67)));
-  col = mix(col, col * 0.5 + irid * 0.8, disp * pow(1.0 - ndv, 2.4) * 0.9);
-  col += mix(vec3(1.0), irid, 0.5) * pow(1.0 - ndv, 9.0) * (0.2 + coat * 0.45);
+  col = mix(col, col * 0.6 + irid * 0.55, disp * disp * pow(1.0 - ndv, 3.0) * 0.5);
   if (pat < 1.5) {
-    vec2 vc = voronoi(q * 2.1 + vec3(0.0, t * 0.08, 0.0)); col += uLightCol * smoothstep(0.07, 0.0, vc.y) * 0.24 * I * ndv;
   } else if (pat < 2.5) {
-    col = mix(col, vec3(1.0), step(0.92, h13(floor(q * 46.0))) * 0.3); col += (vnoise(q * 34.0) - 0.5) * 0.07;
+    col += (vnoise(q * 60.0) - 0.5) * 0.035;
   } else if (pat < 3.5) {
     float band = dot(no, normalize(vec3(0.6, 0.3, 0.7))) * 2.4 + q.y * 0.6 + t * 0.03;
-    col = mix(col, col * 0.5 + (0.5 + 0.5 * cos(6.2832 * (band + vec3(0.0, 0.33, 0.67)))) * 0.62, 0.34 * disp * (0.4 + 0.6 * (1.0 - ndv)));
+    col = mix(col, col * 0.6 + (0.5 + 0.5 * cos(6.2832 * (band + vec3(0.0, 0.33, 0.67)))) * 0.5, 0.18 * disp * (0.4 + 0.6 * (1.0 - ndv)));
   } else if (pat < 4.5) {
-    float rr = length(q.xy); col += uLightCol * 0.08 * (1.0 - smoothstep(0.0, 0.035, abs(fract(rr * 2.2 - t * 0.05) - 0.5) - 0.44));
   } else if (pat < 5.5) {
-    vec2 vc = voronoi(q * 1.6 + vec3(t * 0.15, t * 0.1, 0.0)); col += pow(1.0 - smoothstep(0.0, 0.13, vc.y), 2.0) * 0.2 * ndv;
+    vec2 vc = voronoi(q * 1.6 + vec3(t * 0.15, t * 0.1, 0.0)); col += pow(1.0 - smoothstep(0.0, 0.13, vc.y), 2.0) * 0.16 * ndv;
   } else if (pat < 6.5) {
-    vec2 vc = voronoi(q * 3.0); col = mix(col, field(0.06) * 0.5, smoothstep(0.045, 0.0, vc.y) * 0.6);
-    col = mix(col, field(0.12) * 0.75, pow(1.0 - ndv, 2.0) * 0.4);
+    vec2 vc = voronoi(q * 3.0); col = mix(col, field(0.06) * 0.45, smoothstep(0.035, 0.0, vc.y) * 0.55);
+    col = mix(col, field(0.12) * 0.75, pow(1.0 - ndv, 2.0) * 0.3);
   } else if (pat < 7.5) {
     col = mix(col, field(0.02) * 0.45, pow(1.0 - ndv, 3.0) * 0.35);
   } else if (pat < 8.5) {
@@ -253,7 +332,7 @@ vec3 shade(vec3 pw, vec3 n, vec3 rd, vec2 sp){
     vec2 vc = voronoi(q * 2.4 + vec3(0.0, -t * 0.12, 0.0));
     float ring = smoothstep(0.17, 0.15, vc.x) - smoothstep(0.15, 0.11, vc.x);
     col += vec3(1.0) * ring * 0.4 * ndv + field(0.92) * smoothstep(0.15, 0.05, vc.x) * 0.08;
-    col *= 1.08;
+    col *= 1.06;
   }
   col += (h13(q * 120.0 + t) - 0.5) * grain * 0.07;
   float bd = (q.y - (uLife.y - 0.5) * 2.6) / 0.5;
@@ -309,11 +388,16 @@ void main(){
     }
   }
   vec2 sd = (sp - uShadowP.xy) / vec2(uShadowP.z, uShadowP.z * 0.16);
-  col = mix(col, uShadow, clamp(exp(-dot(sd, sd)), 0.0, 1.0) * uShadowP.w);
+  col = mix(col, uShadow, clamp(exp(-dot(sd, sd)), 0.0, 1.0) * uShadowP.w * (1.0 - uOpt4.z));
+  /* 焦散：透明主体把光聚在阴影里，偏向背光一侧 */
+  if (uOpt4.y > 0.001) {
+    vec2 cd = (sp - uShadowP.xy - vec2(-uLight.x * uShadowP.z * 0.3, 0.0)) / vec2(uShadowP.z * 0.34, uShadowP.z * 0.055);
+    col += (uLightCol * 0.75 + uAccent * 0.5) * exp(-dot(cd, cd)) * uOpt4.y;
+  }
   vec3 ro = vec3(0.0, 0.0, CAMZ), rd = normalize(vec3(p * uTanF, -1.0));
   float dcl = length(ro - rd * dot(ro, rd));
   float auraR = mix(0.62, 1.05, uForm.y) * uForm.x;
-  col += uBgGlow * exp(-pow(max(dcl - auraR * 0.6, 0.0) / (0.32 + 0.18 * uHaze), 2.0)) * (0.16 + 0.22 * uHaze) * (0.7 + 0.4 * uAmt.y);
+  col += uBgGlow * exp(-pow(max(dcl - auraR * 0.6, 0.0) / (0.32 + 0.18 * uHaze), 2.0)) * (0.16 + 0.22 * uHaze) * (0.7 + 0.4 * uAmt.y) * (1.0 - uBgP.x * 0.75);
   vec2 bs = sph(ro, rd, 2.05);
   float hit = 0.0, tt = 0.0, mind = 1e5, tmin = 0.0;
   float pxw = 2.0 / uRes.y * uTanF * CAMZ * 1.3;
@@ -330,7 +414,7 @@ void main(){
   if (hit > 0.5 || mind < pxw) {
     float cover = hit > 0.5 ? 1.0 : 1.0 - smoothstep(0.0, pxw, mind);
     vec3 q = ro + rd * (hit > 0.5 ? tt : tmin), n = petN(q);
-    vec3 pc = shade(q, n, rd, sp);
+    vec3 pc = shade(q, n, rd, sp, p);
     pc = mix(pc, bg, uDepth * 0.32);
     col = mix(col, pc, cover);
   }
@@ -338,11 +422,14 @@ void main(){
   col += g * uGrain;
   vec2 vq = sp * 0.5;
   col *= 1.0 - 0.07 * dot(vq, vq) * 2.0;
+  /* 高光柔和滚降：只压 0.82 以上，背景与界面色不受影响 */
+  vec3 hi = 0.82 + 0.18 * tanh((col - 0.82) / 0.18);
+  col = mix(col, hi, step(0.82, col));
   fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
 }
 `;
 
-const NAMES = ['uRes', 'uCenter', 'uTanF', 'uTime', 'uSpec', 'uBgTop', 'uBgBot', 'uBgGlow', 'uShadow', 'uAccent', 'uLightCol', 'uLife', 'uAmt', 'uShape', 'uForm', 'uOpt1', 'uOpt2', 'uOpt3', 'uLight', 'uScene', 'uGrow', 'uMem', 'uRoom', 'uShadowP', 'uRot', 'uSquash', 'uPetA', 'uPetD', 'uEv', 'uEvK', 'uMemP', 'uJelly', 'uPetK', 'uGrain', 'uHaze', 'uDepth', 'uTraceT', 'uBreathRing'];
+const NAMES = ['uRes', 'uCenter', 'uTanF', 'uTime', 'uSpec', 'uBgTop', 'uBgBot', 'uBgGlow', 'uShadow', 'uAccent', 'uLightCol', 'uLife', 'uAmt', 'uShape', 'uForm', 'uOpt1', 'uOpt2', 'uOpt3', 'uLight', 'uScene', 'uGrow', 'uMem', 'uRoom', 'uShadowP', 'uRot', 'uSquash', 'uPetA', 'uPetD', 'uEv', 'uEvK', 'uMemP', 'uJelly', 'uPetK', 'uGrain', 'uHaze', 'uDepth', 'uTraceT', 'uBreathRing', 'uBgTex', 'uBgUV', 'uBgP', 'uOpt4'];
 const lin = hex => SL.parseHex(hex).map(v => Math.pow(v, 2.2));
 const deg = Math.PI / 180;
 
@@ -381,6 +468,14 @@ class PetRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(1024));
     gl.uniform1i(this.loc.uSpec, 0);
+    /* 背景纹理（第 1 号纹理单元）：图像 / 视频，带 mipmap 以便磨砂玻璃与背景虚化取模糊层 */
+    this.bgTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([240, 238, 244, 255]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.uniform1i(this.loc.uBgTex, 1); gl.activeTexture(gl.TEXTURE0);
+    this.backdrop = null; this.bgCanvas = document.createElement('canvas');
     this.lutKey = '';
     this.ev = new Float32Array(32); this.evK = new Float32Array(8); this.memP = new Float32Array(32);
     this.anchorBuf = new Float32Array(16); this.dragBuf = new Float32Array(16);
@@ -400,6 +495,28 @@ class PetRenderer {
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
     this.pixelRatio = scale; return scale;
   }
+  /* 背景：source = HTMLImageElement / HTMLVideoElement / canvas；opts = {mix, blur, fade} */
+  setBackdrop(source, opts = {}) {
+    if (!this.ok) return;
+    this.backdrop = source ? {source, video: source instanceof HTMLVideoElement, opts, w: 1, h: 1, last: -1, dirty: true} : null;
+  }
+  uploadBackdrop(now) {
+    const b = this.backdrop; if (!b) return false;
+    if (!b.dirty && !(b.video && now - b.last > 40)) return true;
+    const src = b.source, sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
+    if (!sw || !sh || (b.video && src.readyState < 2)) return b.w > 1;
+    const k = Math.min(1, (b.video ? 960 : 1600) / Math.max(sw, sh)), cw = Math.max(2, Math.round(sw * k)), ch = Math.max(2, Math.round(sh * k));
+    const cv = this.bgCanvas; if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    const g = cv.getContext('2d'); g.drawImage(src, 0, 0, cw, ch);
+    const gl = this.gl; gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.activeTexture(gl.TEXTURE0);
+    b.w = cw; b.h = ch; b.last = now; b.dirty = false;
+    return true;
+  }
   buildLut(pal) {
     const key = pal.stops.map(s => `${s.u.toFixed(3)}${s.hex}`).join('|');
     if (key === this.lutKey) return;
@@ -409,7 +526,7 @@ class PetRenderer {
       const rgb = SL.parseHex(SL.Vision.lutColorAt(pal, i / 255));
       data[i * 4] = rgb[0] * 255; data[i * 4 + 1] = rgb[1] * 255; data[i * 4 + 2] = rgb[2] * 255; data[i * 4 + 3] = 255;
     }
-    const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    const gl = this.gl; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.lut); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 256, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
   }
   toLocal(p, radius) { const v = [p[0] / .6, p[1] / .6, p[2] / .6], l = Math.hypot(...v) || 1; return v.map(x => x / l * radius); }
   rayHit(bx, by, k = 1) {
@@ -506,6 +623,13 @@ class PetRenderer {
     gl.uniform4f(this.loc.uOpt1, phys.transmission, phys.roughness, phys.ior, phys.dispersion);
     gl.uniform4f(this.loc.uOpt2, phys.scatter, phys.clearcoat, phys.aniso, phys.grain);
     gl.uniform4f(this.loc.uOpt3, phys.pattern, phys.glow, phys.absorb, 0);
+    /* 透明度、焦散（透射 × 光滑 × 光强）、透明主体的阴影更淡 */
+    gl.uniform4f(this.loc.uOpt4, phys.clarity || 0, phys.transmission * (1 - phys.roughness) * light.intensity * .2 * (1 - phys.scatter * .6), phys.transmission * .55 * (1 - phys.absorb * .5), 0);
+    if (this.uploadBackdrop(performance.now())) {
+      const b = this.backdrop, ia = b.w / b.h, a = W / H, fu = ia > a ? a / ia : 1, fv = ia > a ? 1 : ia / a;
+      gl.uniform4f(this.loc.uBgUV, fu / (2 * a), fv / 2, .5, .5);
+      gl.uniform4f(this.loc.uBgP, 1, b.opts.mix ?? 1, (b.opts.blur ?? 0) * 4, b.opts.fade ?? 0);
+    } else gl.uniform4f(this.loc.uBgP, 0, 0, 0, 0);
     gl.uniform4f(this.loc.uLight, Math.sin(la) * Math.cos(le), Math.sin(le), Math.cos(la) * Math.cos(le) + .35, light.intensity);
     gl.uniform4f(this.loc.uScene, sceneW[0], sceneW[1], sceneW[2], 0);
     gl.uniform4f(this.loc.uGrow, clamp(vis.growth), 0, 0, now * .55);

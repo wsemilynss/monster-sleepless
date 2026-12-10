@@ -31,6 +31,8 @@ const LAYERS = [
   {id: 'fx', name: '空间返回', en: 'SPACE FX', drivers: ['纵深', '空间尺度'], dna: ['space'], desc: '混响 / 延迟 / 早期反射的返回：纵深越远、空间越大越湿。', edit: 'space'}
 ];
 const DNA_NAMES = Object.fromEntries(Object.entries(SL.DNA_RECIPES || {}).map(([k, v]) => [k, v.name]));
+const AUDIO_COLOR = '#6fa3b8';
+const isAudio = t => t?.kind === 'audio';
 
 /* ---------- 工程数据 ---------- */
 function defaultProject() {
@@ -40,14 +42,19 @@ function defaultProject() {
 function sanitize(p) {
   const d = defaultProject(); if (!p || p.v !== 1) return d;
   const out = {...d, ...p, cycle: {...d.cycle, ...(p.cycle || {})}, engine: {...d.engine}};
-  for (const l of LAYERS) out.engine[l.id] = {...d.engine[l.id], ...(p.engine?.[l.id] || {})};
-  out.tracks = (Array.isArray(p.tracks) ? p.tracks : []).filter(t => INS.BY_ID[t.inst]).map(t => ({
-    id: String(t.id || uid()), name: String(t.name || INS.BY_ID[t.inst].name).slice(0, 40), inst: t.inst, color: t.color || INS.BY_ID[t.inst].color,
-    params: {...INS.BY_ID[t.inst].p, ...(t.params || {})}, vol: clamp(Number(t.vol ?? .8), 0, 1.5), pan: clamp(Number(t.pan ?? 0), -1, 1), send: clamp(Number(t.send ?? .2), 0, 1),
-    link: clamp(Number(t.link ?? .4), 0, 1), react: clamp(Number(t.react ?? .5), 0, 1), mute: !!t.mute, solo: !!t.solo, role: t.role || '', derived: !!t.derived,
-    regions: (t.regions || []).map(r => ({id: String(r.id || uid('r')), start: Math.max(0, Number(r.start) || 0), len: Math.max(.25, Number(r.len) || 4), name: String(r.name || '').slice(0, 40),
-      notes: (r.notes || []).filter(n => Number.isFinite(n.m)).map(n => ({t: Math.max(0, +n.t || 0), d: Math.max(.03, +n.d || .25), m: clamp(+n.m, 12, 120), v: clamp(+n.v || .8, .02, 1)}))}))
-  }));
+  for (const [id, e] of Object.entries(p.engine || {})) out.engine[id] = {...(d.engine[id] || {vol: 1, mute: false, solo: false}), ...(e || {})};
+  out.tracks = (Array.isArray(p.tracks) ? p.tracks : []).filter(t => isAudio(t) || INS.BY_ID[t.inst]).map(t => {
+    const audio = isAudio(t), inst = audio ? null : INS.BY_ID[t.inst];
+    return {
+      id: String(t.id || uid()), kind: audio ? 'audio' : 'inst', name: String(t.name || (audio ? '音频' : inst.name)).slice(0, 40), inst: audio ? 'audio' : t.inst, color: t.color || (audio ? AUDIO_COLOR : inst.color),
+      params: audio ? {} : {...inst.p, ...(t.params || {})}, vol: clamp(Number(t.vol ?? .8), 0, 1.5), pan: clamp(Number(t.pan ?? 0), -1, 1), send: clamp(Number(t.send ?? .2), 0, 1),
+      link: clamp(Number(t.link ?? .4), 0, 1), react: clamp(Number(t.react ?? .5), 0, 1), mute: !!t.mute, solo: !!t.solo, role: t.role || '', derived: !!t.derived, group: String(t.group || ''),
+      profile: t.profile && typeof t.profile === 'object' ? t.profile : null,
+      regions: (t.regions || []).map(r => ({id: String(r.id || uid('r')), start: Math.max(0, Number(r.start) || 0), len: Math.max(.25, Number(r.len) || 4), name: String(r.name || '').slice(0, 40),
+        notes: audio ? [] : (r.notes || []).filter(n => Number.isFinite(n.m)).map(n => ({t: Math.max(0, +n.t || 0), d: Math.max(.03, +n.d || .25), m: clamp(+n.m, 12, 120), v: clamp(+n.v || .8, .02, 1)})),
+        ...(audio ? {clip: String(r.clip || ''), offset: Math.max(0, Number(r.offset) || 0), gain: clamp(Number(r.gain ?? 1), 0, 2)} : {})}))
+    };
+  });
   out.bpm = clamp(Number(out.bpm) || 84, 30, 220); out.zoom = clamp(Number(out.zoom) || 22, 8, 90);
   return out;
 }
@@ -59,8 +66,9 @@ class Arranger {
     this.p = sanitize(saved); this.fresh = !saved;
     this.playing = false; this.recording = false; this.pos = 0; this.t0 = 0; this.b0 = 0; this.schedE = 0; this.timer = 0;
     this.history = {}; this.visQueue = []; this.live = new Map(); this.undo = []; this.redo = []; this.typing = false; this.octave = 0; this.vel = .8;
-    this.rec = null; this.selRegion = null; this.editorTab = 'smart'; this.fp = null; this.fpKey = ''; this.lastCurve = 0; this.lastMod = 0;
-    this.build(); this.bind(); this.render(); this.renderLibrary(); this.renderEditor();
+    this.rec = null; this.selRegion = null; this.editorTab = 'smart'; this.fp = null; this.fpKey = ''; this.lastCurve = 0; this.lastMod = 0; this.audioSrcs = []; this._lastEnd = null;
+    this.build(); this.bind(); this.render(); this.renderLibrary(); this.renderEditor(); this.loadClips();
+    window.addEventListener('clip-ready', e => { for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) if (r.clip === e.detail.id) this.renderRegion(r.id); if (isAudio(this.track())) this.renderEditor(); });
     if (this.fresh) setTimeout(() => this.derive(true), 400);
     if (['arrange', 'compare'].includes(SL.Layout?.workspace) && document.body.dataset.view === 'studio') document.body.dataset.deck = 'open';
     requestAnimationFrame(t => this.tick(t));
@@ -107,12 +115,14 @@ class Arranger {
       </aside>
       <div class="arr-scroll" id="arrScroll" tabindex="0" aria-label="分轨编曲区">
         <div class="arr-grid" id="arrGrid">
-          <div class="arr-ruler"><div class="arr-corner"><span>TRACKS</span><button type="button" class="mini-btn" id="arrAdd" title="新建乐器轨">＋ 轨道</button></div><div class="arr-ruler-lane" id="arrRuler"><div class="arr-cycle" id="arrCycleBand"></div><div class="arr-bars" id="arrBars"></div></div></div>
+          <div class="arr-ruler"><div class="arr-corner"><span>TRACKS</span><button type="button" class="mini-btn" id="arrAdd" title="新建乐器轨">＋ 轨道</button><button type="button" class="mini-btn" id="arrAddAudio" title="导入外部音频轨（WAV / MP3 / M4A / OGG…，也可直接拖入编曲区）">＋ 音频</button></div><div class="arr-ruler-lane" id="arrRuler"><div class="arr-cycle" id="arrCycleBand"></div><div class="arr-bars" id="arrBars"></div></div></div>
           <div class="arr-rows" id="arrRows"></div>
           <div class="arr-cycle-shade" id="arrCycleShade"></div>
           <div class="arr-playhead" id="arrPlayhead"><i></i></div>
         </div>
       </div>
+      <div class="arr-drop" id="arrDrop" hidden><b>松开导入外部音频轨</b><small>WAV · MP3 · M4A · OGG · FLAC — 放在指针所在的小节</small></div>
+      <input type="file" id="arrAudioFile" accept="audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.aif,.aiff" multiple hidden>
     </div>
     <div class="arr-split" id="arrSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="拖动调整编辑区高度 · 双击收起 / 展开" aria-label="编辑区高度"></div>
     <div class="arr-editor" id="arrEditor">
@@ -122,7 +132,7 @@ class Arranger {
       <div class="ed-body"><div class="ed-smart" id="edSmart"></div><canvas class="ed-roll" id="edRoll" hidden aria-label="钢琴卷帘"></canvas></div>
     </div>`;
     this.roll = new SL.PianoRoll($('#edRoll'), {
-      getRegion: () => this.region(), getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
+      getRegion: () => isAudio(this.track()) ? null : this.region(), getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
       beforeEdit: () => this.snapshot(), cancelEdit: () => this.undo.pop(),
       onEdit: commit => { if (commit) this.save(); this.renderRegion(this.selRegion); }, scaleInfo: () => this.scale(), locate: b => this.locate(b)
     });
@@ -142,6 +152,16 @@ class Arranger {
     $('#arrDerive').addEventListener('click', () => this.derive());
     $('#arrLibToggle').addEventListener('click', () => { const on = $('#arrLibrary').hidden; $('#arrLibrary').hidden = !on; $('#arrLibToggle').setAttribute('aria-pressed', String(on)); });
     $('#arrAdd').addEventListener('click', () => { $('#arrLibrary').hidden = false; $('#arrLibToggle').setAttribute('aria-pressed', 'true'); this.addTrack('guzheng'); });
+    $('#arrAddAudio').addEventListener('click', () => { this._dropBeat = null; $('#arrAudioFile').click(); });
+    $('#arrAudioFile').addEventListener('change', e => { this.importAudioFiles([...e.target.files], this._dropBeat); e.target.value = ''; });
+    const main = $('.arr-main'), hasAudio = e => [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file' && (i.type.startsWith('audio/') || !i.type));
+    main.addEventListener('dragover', e => { if (!hasAudio(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; $('#arrDrop').hidden = false; });
+    main.addEventListener('dragleave', e => { if (!main.contains(e.relatedTarget)) $('#arrDrop').hidden = true; });
+    main.addEventListener('drop', e => {
+      $('#arrDrop').hidden = true; const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('audio/') || /\.(wav|mp3|m4a|aac|ogg|flac|aiff?)$/i.test(f.name)); if (!files.length) return;
+      e.preventDefault(); const lane = $('#arrRuler').getBoundingClientRect();
+      this.importAudioFiles(files, Math.max(0, this.snapB((e.clientX - lane.left) / this.p.zoom, 'floor')));
+    });
     $('#libSearch').addEventListener('input', () => this.renderLibrary());
     $('#libList').addEventListener('click', e => {
       const add = e.target.closest('[data-lib-add]'), item = e.target.closest('[data-lib]'), cat = e.target.closest('[data-cat-toggle]');
@@ -157,8 +177,9 @@ class Arranger {
     $('#stemStart').addEventListener('click', () => { $('#stemMenu').open = false; this.exportStems(); });
     $('#stemStop').addEventListener('click', () => this.finishStems());
     $('#exportStems')?.addEventListener('click', () => { $$('details.menu').forEach(d => d.open = false); this.openArrange(); setTimeout(() => { $('#stemMenu').open = true; }, 80); });
+    $('#importAudioTrack')?.addEventListener('click', () => { $$('details.menu').forEach(d => d.open = false); this._dropBeat = null; $('#arrAudioFile').click(); });
     $('#exportArrangement')?.addEventListener('click', () => { $$('details.menu').forEach(d => d.open = false); SL.Pack.download(`声音实验室-编曲工程-${this.p.bpm}bpm.json`, new Blob([JSON.stringify({kind: 'living-sound-arrangement', project: this.p, config: this.config}, null, 2)], {type: 'application/json'})); });
-    $('#importArrangement')?.addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); this.snapshot(); this.p = sanitize(d.project || d); this.render(); this.renderEditor(); this.save(); this.toast('编曲工程已导入'); } catch { this.toast('编曲工程无法读取'); } e.target.value = ''; });
+    $('#importArrangement')?.addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { const d = JSON.parse(await f.text()); this.snapshot(); this.p = sanitize(d.project || d); this.render(); this.renderEditor(); this.save(); this.loadClips(); this.toast('编曲工程已导入'); } catch { this.toast('编曲工程无法读取'); } e.target.value = ''; });
     /* 舞台（编曲区）指针：片段的选择 / 移动 / 改长 / 新建；标尺：定位与循环区域 */
     $('#arrRows').addEventListener('pointerdown', e => this.lanePointer(e));
     $('#arrRows').addEventListener('dblclick', e => this.laneDouble(e));
@@ -195,6 +216,10 @@ class Arranger {
 
   /* ---------- 查询 ---------- */
   track(id = this.p.sel) { return this.p.tracks.find(t => t.id === id) || null; }
+  /* 视觉推导层：九个固定声层 + 背景导入后动态增加的「背景氛围 / 背景和弦」 */
+  layers() { return [...LAYERS, ...(APP.backdrop?.layers?.() || [])]; }
+  engineOf(id) { return this.p.engine[id] ||= {vol: 1, mute: false, solo: false}; }
+  anySolo() { return this.p.tracks.some(t => t.solo) || this.layers().some(l => this.engineOf(l.id).solo); }
   region() { const t = this.track(); return t?.regions.find(r => r.id === this.selRegion) || null; }
   songEnd() { let e = this.p.bars * 4; for (const t of this.p.tracks) for (const r of t.regions) e = Math.max(e, r.start + r.len); return e; }
   totalBeats() { return Math.max(64, Math.ceil((this.songEnd() + 16) / 4) * 4); }
@@ -222,24 +247,25 @@ class Arranger {
     $('#arrCycle').setAttribute('aria-pressed', String(c.on));
   }
   render() {
-    const p = this.p, any = p.tracks.some(t => t.solo) || LAYERS.some(l => p.engine[l.id].solo);
+    const p = this.p, any = this.anySolo();
     const rows = [];
-    rows.push(`<div class="arr-row arr-section" style="height:${ROW.section}px"><div class="arr-head"><b>乐器轨</b><small>INSTRUMENTS · 可编辑音符</small><button type="button" class="mini-btn" data-act="add">＋</button></div><div class="arr-lane"></div></div>`);
-    if (!p.tracks.length) rows.push(`<div class="arr-row arr-empty" style="height:${ROW.inst}px"><div class="arr-head"><small>还没有乐器轨</small></div><div class="arr-lane"><span>点「✦ 视觉推导编曲」由画面生成四轨，或从左侧乐器库添加。</span></div></div>`);
+    rows.push(`<div class="arr-row arr-section" style="height:${ROW.section}px"><div class="arr-head"><b>乐器轨</b><small>INSTRUMENTS · 音符 / 外部音频</small><button type="button" class="mini-btn" data-act="add-audio" title="导入外部音频轨">＋音频</button><button type="button" class="mini-btn" data-act="add" title="新建乐器轨">＋</button></div><div class="arr-lane"></div></div>`);
+    if (!p.tracks.length) rows.push(`<div class="arr-row arr-empty" style="height:${ROW.inst}px"><div class="arr-head"><small>还没有乐器轨</small></div><div class="arr-lane"><span>点「✦ 视觉推导编曲」由画面生成四轨，从左侧乐器库添加，或把音频文件拖进来。</span></div></div>`);
     for (const t of p.tracks) {
-      const inst = INS.BY_ID[t.inst], cat = INS.CATEGORIES.find(c => c.id === inst.cat);
-      rows.push(`<div class="arr-row arr-inst" data-track="${t.id}" data-sel="${t.id === p.sel}" data-dim="${any && !t.solo}" style="height:${ROW.inst}px;--c:${t.color}">
-        <div class="arr-head"><i class="th-color"></i><div class="th-main"><b class="th-name" title="双击重命名">${escapeHtml(t.name)}</b><small>${escapeHtml(inst.name)} · ${escapeHtml(cat?.name || '')}</small></div>
-          <div class="th-btns"><button type="button" data-act="mute" aria-pressed="${t.mute}" title="静音">M</button><button type="button" data-act="solo" aria-pressed="${t.solo}" title="独奏">S</button><button type="button" data-act="arm" aria-pressed="${this.rec?.track === t.id || (this.p.sel === t.id && this.recording)}" title="选为录音轨">●</button></div>
+      const audio = isAudio(t), inst = audio ? null : INS.BY_ID[t.inst], cat = audio ? null : INS.CATEGORIES.find(c => c.id === inst.cat);
+      const clip = audio ? SL.Clips.get(t.regions[0]?.clip) : null, sub = audio ? `外部音频 · ${clip ? `${clip.duration.toFixed(1)} s · ${Math.round(clip.sampleRate / 100) / 10} kHz` : '载入中…'}` : `${inst.name} · ${cat?.name || ''}`;
+      rows.push(`<div class="arr-row arr-inst${audio ? ' arr-audio' : ''}${t.group === 'ref' ? ' arr-ref' : ''}" data-track="${t.id}" data-sel="${t.id === p.sel}" data-dim="${any && !t.solo}" style="height:${ROW.inst}px;--c:${t.color}">
+        <div class="arr-head"><i class="th-color"></i><div class="th-main"><b class="th-name" title="双击重命名">${escapeHtml(t.name)}</b><small>${escapeHtml(sub)}</small></div>
+          <div class="th-btns"><button type="button" data-act="mute" aria-pressed="${t.mute}" title="静音">M</button><button type="button" data-act="solo" aria-pressed="${t.solo}" title="独奏">S</button>${audio ? '' : `<button type="button" data-act="arm" aria-pressed="${this.rec?.track === t.id || (this.p.sel === t.id && this.recording)}" title="选为录音轨">●</button>`}</div>
           <div class="th-knobs" data-knobs="${t.id}"></div><canvas class="th-meter" data-meter="${t.id}"></canvas><button type="button" class="th-del" data-act="delete" title="删除轨道" aria-label="删除轨道">×</button></div>
         <div class="arr-lane" data-lane="${t.id}">${t.regions.map(r => this.regionHtml(t, r)).join('')}</div></div>`);
     }
-    rows.push(`<div class="arr-row arr-folder" data-folder style="height:${ROW.folder}px"><div class="arr-head"><button type="button" class="fold" data-act="fold" aria-expanded="${p.folderOpen}">▸</button><b>视觉推导层</b><small>LIVE · 由画面实时生成</small></div><div class="arr-lane"><span>不可写音符 · 可混音 / 静音 / 独奏 / 分轨导出 · 播放时记录各层电平，与交互输入按时间对齐</span></div></div>`);
+    rows.push(`<div class="arr-row arr-folder" data-folder style="height:${ROW.folder}px"><div class="arr-head"><button type="button" class="fold" data-act="fold" aria-expanded="${p.folderOpen}">▸</button><b>视觉推导层</b><small>LIVE · 由画面实时生成${APP.backdrop?.active ? ' · 含背景' : ''}</small></div><div class="arr-lane"><span>不可写音符 · 可混音 / 静音 / 独奏 / 分轨导出 · 播放时记录各层电平，与交互输入按时间对齐</span></div></div>`);
     if (p.folderOpen) {
       rows.push(`<div class="arr-row arr-input" data-track="input" style="height:${ROW.input}px"><div class="arr-head"><i class="th-color"></i><div class="th-main"><b>交互输入</b><small>捏 · 拖 · 转 · 推远 → 状态扰动</small></div><canvas class="th-meter" data-meter="input"></canvas></div><div class="arr-lane"><svg class="lane-curve" preserveAspectRatio="none" data-curve="input"><path/></svg></div></div>`);
-      for (const l of LAYERS) {
-        const e = p.engine[l.id];
-        rows.push(`<div class="arr-row arr-engine" data-track="eng:${l.id}" data-sel="${p.sel === `eng:${l.id}`}" data-dim="${any && !e.solo}" style="height:${ROW.engine}px">
+      for (const l of this.layers()) {
+        const e = this.engineOf(l.id);
+        rows.push(`<div class="arr-row arr-engine${l.bg ? ' arr-bg' : ''}" data-track="eng:${l.id}" data-sel="${p.sel === `eng:${l.id}`}" data-dim="${any && !e.solo}" style="height:${ROW.engine}px">
           <div class="arr-head"><i class="th-color"></i><div class="th-main"><b>${l.name}</b><small>← ${l.drivers.join(' · ')}</small></div>
             <div class="th-btns"><button type="button" data-act="mute" aria-pressed="${e.mute}" title="静音">M</button><button type="button" data-act="solo" aria-pressed="${e.solo}" title="独奏">S</button></div>
             <div class="th-knobs" data-knobs="eng:${l.id}"></div><canvas class="th-meter" data-meter="eng:${l.id}"></canvas></div>
@@ -251,12 +277,18 @@ class Arranger {
     this.layout(); this.applyMix(); this.syncTransport();
   }
   headKnobs(host) {
-    const id = host.dataset.knobs, eng = id.startsWith('eng:'), t = eng ? this.p.engine[id.slice(4)] : this.track(id); if (!t) return;
+    const id = host.dataset.knobs, eng = id.startsWith('eng:'), t = eng ? this.engineOf(id.slice(4)) : this.track(id); if (!t) return;
     host.append(SL.UI.knob({label: '音量', size: 'sm', min: 0, max: 1.5, value: t.vol, def: eng ? 1 : .8, step: .01, format: v => `${Math.round(20 * Math.log10(Math.max(v, .001)))}dB`, onInput: v => { t.vol = v; this.applyMix(); }, onChange: () => this.save()}));
     if (!eng) host.closest('.arr-head').title = '声像、空间发送与视觉联动在下方「音色编辑」';
   }
   regionHtml(t, r) {
-    const z = this.p.zoom, ms = r.notes.map(n => n.m), lo = ms.length ? Math.min(...ms) - 1 : 0, hi = ms.length ? Math.max(...ms) + 1 : 1, span = Math.max(6, hi - lo);
+    const z = this.p.zoom;
+    if (isAudio(t)) {
+      const clip = SL.Clips.get(r.clip), secs = r.len / this.bps, frac = clip ? clamp((clip.duration - r.offset) / secs, 0, 1) : 1, pts = SL.Clips.window(clip, r.offset, secs * frac, 96), N = pts.length;
+      let d = ''; if (clip) { for (let i = 0; i < N; i++) d += `${i ? 'L' : 'M'}${(i / (N - 1) * 100 * frac).toFixed(2)} ${(50 - Math.min(1, pts[i] * (r.gain ?? 1)) * 46).toFixed(1)}`; for (let i = N - 1; i >= 0; i--) d += `L${(i / (N - 1) * 100 * frac).toFixed(2)} ${(50 + Math.min(1, pts[i] * (r.gain ?? 1)) * 46).toFixed(1)}`; d += 'Z'; }
+      return `<div class="arr-region rg-audio" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}${clip ? '' : ' · 载入中…'}</span><svg class="rg-wave" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}"/></svg><i class="rg-edge" data-edge></i></div>`;
+    }
+    const ms = r.notes.map(n => n.m), lo = ms.length ? Math.min(...ms) - 1 : 0, hi = ms.length ? Math.max(...ms) + 1 : 1, span = Math.max(6, hi - lo);
     const notes = r.notes.filter(n => n.t < r.len).map(n => `<rect x="${(n.t / r.len * 100).toFixed(2)}" y="${((hi - n.m) / span * 100).toFixed(2)}" width="${Math.max(.6, Math.min(n.d, r.len - n.t) / r.len * 100).toFixed(2)}" height="${Math.max(3, 100 / span).toFixed(2)}" opacity="${(.45 + n.v * .55).toFixed(2)}"/>`).join('');
     return `<div class="arr-region" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}</span><svg class="rg-notes" viewBox="0 0 100 100" preserveAspectRatio="none">${notes}</svg><i class="rg-edge" data-edge></i></div>`;
   }
@@ -289,12 +321,72 @@ class Arranger {
   }
   loadInstrument(instId) {
     const t = this.track(), inst = INS.BY_ID[instId];
-    if (!t) { this.addTrack(instId); return; }
-    this.snapshot(); t.inst = instId; t.params = {...inst.p}; t.color = inst.color; if (!t.role) t.name = inst.name; else t.name = `${t.role} · ${inst.name}`;
+    if (!t || isAudio(t)) { this.addTrack(instId); return; }
+    this.snapshot(); t.inst = instId; t.params = {...inst.p}; t.color = inst.color; t.profile = instId === 'resynth' ? t.profile : null; if (!t.role) t.name = inst.name; else t.name = `${t.role} · ${inst.name}`;
     this.fpKey = ''; this.render(); this.renderLibrary(); this.renderEditor(); this.save();
     this.audition(t, this.previewNote(t), .85); this.toast(`已载入「${inst.name}」· ${inst.note.split('。')[0]}`);
   }
-  previewNote(t) { const inst = INS.BY_ID[t.inst]; if (inst.engine === 'perc') return 36; const [lo, hi] = inst.range; return clamp(this.scale().root + 12 * Math.round(((lo + hi) / 2 - this.scale().root) / 12), lo, hi); }
+  previewNote(t) { const inst = INS.BY_ID[t.inst]; if (!inst) return 60; if (inst.engine === 'perc') return 36; const [lo, hi] = inst.range; return clamp(this.scale().root + 12 * Math.round(((lo + hi) / 2 - this.scale().root) / 12), lo, hi); }
+  /* ---------- 外部音频轨 ---------- */
+  async importAudioFiles(files, atBeat = null) {
+    if (!files?.length) return;
+    let start = atBeat ?? this.snapB(this.positionNow(), 'floor'), last = null;
+    for (const f of files) {
+      try { this.toast(`正在解码「${f.name}」…`); const clip = await SL.Clips.add(f); last = this.addAudioTrack(clip, {start}); }
+      catch (err) { this.toast(`「${f.name}」无法解码：请尝试 WAV / MP3 / M4A`); }
+    }
+    if (last) { this.openArrange(); this.toast(`已导入外部音频轨「${last.name}」· 可拖动 / 改长 / 静音 / 独奏，并随分轨一起导出`); }
+  }
+  addAudioTrack(clip, {start = 0, name, group = '', role = '', mute = false, vol = .9, silent = false} = {}) {
+    if (!silent) this.snapshot();
+    const t = {id: uid(), kind: 'audio', name: name || clip.name.replace(/\.[^.]+$/, '').slice(0, 40), inst: 'audio', color: AUDIO_COLOR, params: {}, vol, pan: 0, send: .1, link: 0, react: 0, mute, solo: false, role, derived: false, group, profile: null,
+      regions: [{id: uid('r'), start: Math.max(0, start), len: Math.max(.25, clip.duration * this.bps), name: '', notes: [], clip: clip.id, offset: 0, gain: 1}]};
+    this.p.tracks.push(t); this.p.sel = t.id; this.selRegion = t.regions[0].id;
+    this.ensureStrips(); this.render(); this.renderEditor(); this.save();
+    return t;
+  }
+  loadClips() { const ids = new Set(); for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) if (r.clip && !SL.Clips.get(r.clip)) ids.add(r.clip); ids.forEach(id => SL.Clips.ensure(id)); }
+  stopAudio(fade = .015) { const c = this.audio.ctx; if (!c) return; for (const a of this.audioSrcs) { try { a.g.gain.cancelScheduledValues(c.currentTime); a.g.gain.setTargetAtTime(0, c.currentTime, fade); a.src.stop(c.currentTime + fade * 6); } catch {} } this.audioSrcs = []; }
+  playAudioRegion(t, r, fromB, when, untilB) {
+    const clip = SL.Clips.get(r.clip), s = this.audio.strips[t.id]; if (!clip || !s) return;
+    const bps = this.bps, offset = r.offset + fromB / bps, dur = Math.min((untilB - fromB) / bps, clip.duration - offset);
+    if (dur <= .012 || offset < 0) return;
+    const c = this.audio.ctx, src = c.createBufferSource(), g = c.createGain(), gain = r.gain ?? 1;
+    src.buffer = clip.buffer; g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(gain, when + .006); g.gain.setValueAtTime(gain, when + Math.max(.007, dur - .012)); g.gain.linearRampToValueAtTime(0, when + dur);
+    src.connect(g); g.connect(s.input); src.start(when, offset, dur + .01);
+    const rec = {src, g, end: when + dur}; this.audioSrcs.push(rec);
+    src.onended = () => { this.audioSrcs = this.audioSrcs.filter(x => x !== rec); try { g.disconnect(); } catch {} };
+  }
+  /* ---------- 参考音频 → 分轨模拟（由 reference.js 调用） ---------- */
+  applyReference(sim, clip) {
+    this.snapshot();
+    this.p.tracks = this.p.tracks.filter(t => t.group !== 'ref');
+    if (this.p.sel && !this.track()) this.p.sel = null;
+    this.p.bpm = clamp(Math.round(sim.bpm), 30, 220);
+    const beats = Math.max(4, Math.ceil((sim.offsetBeats + sim.beats) / 4) * 4);
+    if (clip) { const o = this.addAudioTrack(clip, {start: sim.offsetBeats, name: '参考 · 原声', group: 'ref', role: '原声', mute: sim.ab !== 'orig' && sim.ab !== 'both', vol: .9, silent: true}); o.regions[0].len = Math.max(.25, clip.duration * this.bps); }
+    for (const s of sim.tracks) {
+      if (!s.notes.length) continue;
+      const inst = INS.BY_ID[s.inst]; if (!inst) continue;
+      const t = {id: uid(), kind: 'inst', name: s.name, inst: s.inst, color: s.color || inst.color, params: {...inst.p, ...(s.params || {})}, vol: s.vol ?? .8, pan: s.pan ?? 0, send: s.send ?? .2, link: 0, react: s.react ?? .3,
+        mute: sim.ab === 'orig', solo: false, role: s.role, derived: false, group: 'ref', profile: s.profile || null,
+        regions: [{id: uid('r'), start: 0, len: beats, name: s.role, notes: s.notes.filter(n => n.t < beats)}]};
+      this.p.tracks.push(t);
+    }
+    this.p.bars = beats / 4; this.p.cycle = {on: true, start: 0, end: beats};
+    this.p.sel = this.p.tracks.find(t => t.group === 'ref' && t.role === '旋律')?.id || this.p.sel; this.selRegion = this.track()?.regions[0]?.id || null;
+    this.ensureStrips(); this.render(); this.renderLibrary(); this.renderEditor(); this.save();
+  }
+  /* A / B：原声 ⇄ 模拟 ⇄ 叠听 */
+  setReferenceAB(mode) {
+    for (const t of this.p.tracks) if (t.group === 'ref') t.mute = isAudio(t) ? mode === 'sim' : mode === 'orig';
+    this.applyMix(); this.render(); this.save();
+  }
+  removeGroup(group) { this.snapshot(); this.p.tracks = this.p.tracks.filter(t => t.group !== group); if (!this.track()) { this.p.sel = null; this.selRegion = null; } this.render(); this.renderEditor(); this.save(); }
+  hasGroup(group) { return this.p.tracks.some(t => t.group === group); }
+  /* 工程存取（「文件 → 保存 / 打开」） */
+  getProject() { return JSON.parse(JSON.stringify(this.p)); }
+  setProject(p) { if (this.playing) this.stop(); this.p = sanitize(p); this.selRegion = this.track()?.regions[0]?.id || null; this.undo = []; this.redo = []; this.applySplit?.(); this.render(); this.renderLibrary(); this.renderEditor(); this.save(); this.loadClips(); }
   removeTrack(id) {
     const i = this.p.tracks.findIndex(t => t.id === id); if (i < 0) return;
     this.snapshot(); this.p.tracks.splice(i, 1); this.audio.removeStrip?.(id);
@@ -312,26 +404,27 @@ class Arranger {
   headClick(e) {
     const row = e.target.closest('.arr-row'); if (!row) return;
     const act = e.target.closest('[data-act]')?.dataset.act, id = row.dataset.track;
-    if (act === 'add') { $('#arrLibrary').hidden = false; $('#arrLibToggle').setAttribute('aria-pressed', 'true'); this.addTrack(this.track()?.inst || 'guzheng'); return; }
+    if (act === 'add') { $('#arrLibrary').hidden = false; $('#arrLibToggle').setAttribute('aria-pressed', 'true'); this.addTrack(isAudio(this.track()) ? 'guzheng' : this.track()?.inst || 'guzheng'); return; }
+    if (act === 'add-audio') { this._dropBeat = null; $('#arrAudioFile').click(); return; }
     if (act === 'fold') { this.p.folderOpen = !this.p.folderOpen; this.render(); this.save(); return; }
     if (!id || id === 'input') return;
-    const eng = id.startsWith('eng:'), t = eng ? this.p.engine[id.slice(4)] : this.track(id);
+    const eng = id.startsWith('eng:'), t = eng ? this.engineOf(id.slice(4)) : this.track(id);
     if (act === 'mute' || act === 'solo') { t[act] = !t[act]; e.target.setAttribute('aria-pressed', String(t[act])); this.applyMix(); this.refreshDim(); this.save(); return; }
     if (act === 'arm') { this.select(id); this.toggleRecord(true); return; }
     if (act === 'delete') { if (confirm(`删除轨道「${t.name}」？（可撤销）`)) this.removeTrack(id); return; }
     if (e.target.closest('.arr-head') && !e.target.closest('.knob')) this.select(id, eng ? null : undefined);
   }
   refreshDim() {
-    const any = this.p.tracks.some(t => t.solo) || LAYERS.some(l => this.p.engine[l.id].solo);
-    for (const row of $$('#arrRows .arr-row[data-track]')) { const id = row.dataset.track; if (id === 'input') continue; const t = id.startsWith('eng:') ? this.p.engine[id.slice(4)] : this.track(id); if (t) row.dataset.dim = String(any && !t.solo); }
+    const any = this.anySolo();
+    for (const row of $$('#arrRows .arr-row[data-track]')) { const id = row.dataset.track; if (id === 'input') continue; const t = id.startsWith('eng:') ? this.engineOf(id.slice(4)) : this.track(id); if (t) row.dataset.dim = String(any && !t.solo); }
   }
   /* 混音：静音 / 独奏 / 推子 → 各通道增益 */
   applyMix() {
     if (!this.audio.ctx) return;
     this.ensureStrips();
-    const any = this.p.tracks.some(t => t.solo) || LAYERS.some(l => this.p.engine[l.id].solo);
+    const any = this.anySolo();
     const lvl = t => t.mute || (any && !t.solo) ? 0 : t.vol;
-    for (const l of LAYERS) this.audio.setStrip(l.id, lvl(this.p.engine[l.id]));
+    for (const l of this.layers()) this.audio.setStrip(l.id, lvl(this.engineOf(l.id)));
     for (const t of this.p.tracks) { const s = this.audio.strips[t.id]; if (!s) continue; this.audio.setStrip(t.id, lvl(t)); s.pan.pan.setTargetAtTime(t.pan, this.audio.ctx.currentTime, .03); s.send.gain.setTargetAtTime(t.send * .6, this.audio.ctx.currentTime, .05); }
   }
   ensureStrips() { if (!this.audio.ctx) return; for (const t of this.p.tracks) this.audio.trackStrip(t.id); }
@@ -353,11 +446,11 @@ class Arranger {
     const move = ev => {
       const l2 = $(`[data-lane="${d.f.t.id}"]`) || lane, nb = this.laneX(l2, ev), db = nb - d.b;
       if (Math.abs(db) * this.p.zoom > 2) d.moved = true;
-      if (d.edge) d.f.r.len = Math.max(this.p.snap || .25, this.snapB(d.len + db) || .25);
+      if (d.edge) { d.f.r.len = Math.max(this.p.snap || .25, this.snapB(d.len + db) || .25); if (isAudio(d.f.t)) { const clip = SL.Clips.get(d.f.r.clip); if (clip) d.f.r.len = Math.max(.25, Math.min(d.f.r.len, (clip.duration - d.f.r.offset) * this.bps)); } }
       else {
         d.f.r.start = Math.max(0, this.snapB(d.start + db));
         const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.arr-lane[data-lane]');
-        if (over && over.dataset.lane !== d.f.t.id) { const nt = this.track(over.dataset.lane); if (nt) { d.f.t.regions = d.f.t.regions.filter(r => r !== d.f.r); nt.regions.push(d.f.r); d.f = {t: nt, r: d.f.r}; this.p.sel = nt.id; this.render(); } }
+        if (over && over.dataset.lane !== d.f.t.id) { const nt = this.track(over.dataset.lane); if (nt && isAudio(nt) === isAudio(d.f.t)) { d.f.t.regions = d.f.t.regions.filter(r => r !== d.f.r); nt.regions.push(d.f.r); d.f = {t: nt, r: d.f.r}; this.p.sel = nt.id; this.render(); } }
       }
       const el = $(`[data-region="${d.f.r.id}"]`); if (el) { el.style.left = `${d.f.r.start * this.p.zoom}px`; el.style.width = `${d.f.r.len * this.p.zoom}px`; }
     };
@@ -366,9 +459,9 @@ class Arranger {
   }
   laneDouble(e) {
     const regEl = e.target.closest('.arr-region');
-    if (regEl) { const f = this.findRegion(regEl.dataset.region); if (f) { this.select(f.t.id, f.r.id); this.setEditor('roll'); this.roll.focusNotes(); this.roll.draw(); } return; }
+    if (regEl) { const f = this.findRegion(regEl.dataset.region); if (f) { this.select(f.t.id, f.r.id); if (isAudio(f.t)) { this.setEditor('smart'); return; } this.setEditor('roll'); this.roll.focusNotes(); this.roll.draw(); } return; }
     const lane = e.target.closest('.arr-lane[data-lane]'); if (!lane) return;
-    const t = this.track(lane.dataset.lane); if (!t) return;
+    const t = this.track(lane.dataset.lane); if (!t || isAudio(t)) return;
     this.snapshot();
     const r = {id: uid('r'), start: Math.max(0, Math.floor(this.laneX(lane, e) / 4) * 4), len: 4, name: '', notes: []};
     t.regions.push(r); this.render(); this.select(t.id, r.id); this.setEditor('roll'); this.roll.focusNotes(); this.roll.draw(); this.save();
@@ -392,6 +485,7 @@ class Arranger {
 
   /* ---------- 编辑区：音色编辑 / 钢琴卷帘 ---------- */
   setEditor(tab) {
+    if (tab === 'roll' && isAudio(this.track())) tab = 'smart';
     if (tab === 'roll' && this.editorTab !== 'roll' && this.applySplit && (this.p.edCollapsed || (this.p.edH || 200) < 260)) { this.p.edCollapsed = false; this.p.edH = clamp(($('#moduleArrange').clientHeight || 600) * .5, 200, 340); this.applySplit(); }
     this.editorTab = tab; $$('[data-ed]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ed === tab)));
     $('#edSmart').hidden = tab !== 'smart'; $('#edRoll').hidden = tab !== 'roll'; $('#rollTools').hidden = tab !== 'roll';
@@ -400,11 +494,12 @@ class Arranger {
   renderEditor() {
     const host = $('#edSmart'), sel = this.p.sel;
     this.setEditor(this.editorTab);
-    if (sel?.startsWith('eng:')) return this.renderEngineEditor(host, LAYERS.find(l => `eng:${l.id}` === sel));
+    if (sel?.startsWith('eng:')) { const l = this.layers().find(x => `eng:${x.id}` === sel); if (l) return this.renderEngineEditor(host, l); this.p.sel = null; }
     const t = this.track();
+    if (isAudio(t)) return this.renderAudioEditor(host, t);
     $('#edTitle').textContent = t ? `${t.name}${this.region() ? ` · 片段 ${Math.floor(this.region().start / 4) + 1}–${Math.floor((this.region().start + this.region().len - .01) / 4) + 1} 小节` : ''}` : '';
     if (!t) { host.innerHTML = `<div class="ed-empty"><b>选择一条轨道</b><p>点击左侧轨道头，在这里编辑它的音色（旋钮）、试听并查看「音色指纹」。视觉推导层显示它由哪些视觉量驱动。</p></div>`; this.roll.draw(); return; }
-    const inst = INS.BY_ID[t.inst], cat = INS.CATEGORIES.find(c => c.id === inst.cat), engName = {pluck: 'Karplus–Strong 拨弦', modal: '模态合成', fm: '两算子 FM', bowed: '弓弦激励 + 共振峰', wind: '谐波 + 气息 + 簧 / 膜', synth: '减法合成 · 模拟', perc: '打击乐合成', life: '视觉推导音色'}[inst.engine];
+    const inst = INS.BY_ID[t.inst], cat = INS.CATEGORIES.find(c => c.id === inst.cat), engName = {pluck: 'Karplus–Strong 拨弦', modal: '模态合成', fm: '两算子 FM', bowed: '弓弦激励 + 共振峰', wind: '谐波 + 气息 + 簧 / 膜', synth: '减法合成 · 模拟', perc: '打击乐合成', life: '视觉推导音色', resynth: t.profile ? `加法重合成 · ${t.profile.label || '参考音频识别'}` : '加法重合成'}[inst.engine];
     host.innerHTML = `<div class="sc" style="--c:${t.color}">
       <div class="sc-id"><div class="sc-inst"><i></i><div><b>${inst.name}</b><small>${cat?.name || ''} · ${engName}</small></div><button type="button" class="mini-btn" id="scLib">更换音色</button></div>
         <p class="sc-note">${escapeHtml(inst.note)}</p>
@@ -433,7 +528,7 @@ class Arranger {
   }
   renderEngineEditor(host, l) {
     $('#edTitle').textContent = `视觉推导层 · ${l.name}`;
-    const e = this.p.engine[l.id];
+    const e = this.engineOf(l.id);
     host.innerHTML = `<div class="sc sc-engine"><div class="sc-id"><div class="sc-inst"><i></i><div><b>${l.name}</b><small>${l.en} · 由画面实时生成</small></div>${l.edit ? `<button type="button" class="mini-btn" data-goto="${l.edit}">在${{synth: '合成器', drums: '鼓机', space: '360° 空间'}[l.edit]}中编辑</button>` : ''}</div><p class="sc-note">${l.desc}</p><div class="sc-track" id="scTrack"></div></div>
       <div class="sc-params"><div class="sc-cap"><span>驱动这条轨的视觉量</span><small>实时 · 与舞台同一时刻</small></div><div class="sc-drivers" id="scDrivers">${l.dna.map(k => `<div class="drv"><span>${DNA_NAMES[k] || k}</span><i><b data-drv="${k}"></b></i><em data-drv-v="${k}">—</em></div>`).join('')}
         <div class="drv-terms" id="scTerms"></div></div></div>
@@ -441,6 +536,33 @@ class Arranger {
     $('#scTrack').append(SL.UI.knob({label: '音量', min: 0, max: 1.5, value: e.vol, def: 1, step: .01, format: v => `${Math.round(v * 100)}%`, onInput: v => { e.vol = v; this.applyMix(); }, onChange: () => this.save()}));
     host.querySelector('[data-goto]')?.addEventListener('click', b => APP.production.setModule(b.currentTarget.dataset.goto));
     this.engineSel = l;
+  }
+  renderAudioEditor(host, t) {
+    const r = t.regions.find(x => x.id === this.selRegion) || t.regions[0], clip = SL.Clips.get(r?.clip);
+    $('#edTitle').textContent = `外部音频 · ${t.name}`;
+    host.innerHTML = `<div class="sc sc-audio" style="--c:${t.color}">
+      <div class="sc-id"><div class="sc-inst"><i></i><div><b>${escapeHtml(t.name)}</b><small>${clip ? `${escapeHtml(clip.name)} · ${clip.duration.toFixed(2)} s · ${clip.sampleRate} Hz · ${clip.channels === 1 ? '单声道' : '立体声'}` : '音频载入中…'}</small></div></div>
+        <p class="sc-note">外部音频轨按真实时间播放（不随速度伸缩）：改变 BPM 时片段长度自动换算。拖动片段移动，拖右缘裁短；与乐器轨一起混音、独奏与分轨导出。</p>
+        <div class="sc-track" id="scTrack"></div></div>
+      <div class="sc-params"><div class="sc-cap"><span>片段</span><small>${r ? `起点第 ${(r.start / 4 + 1).toFixed(2)} 小节 · 偏移 ${r.offset.toFixed(2)} s` : ''}</small></div><div class="sc-knobs" id="scKnobs"></div>
+        <div class="button-row"><button type="button" class="wide-button" id="scAudioReplace">替换音频…</button><button type="button" class="wide-button" id="scAudioRef" title="在「实验检查器 → 输入」中识别这段音频：速度、调式、和弦、旋律、低音、打击与音色，并分轨模拟">识别为参考音频 →</button></div></div>
+      <div class="sc-vis"><canvas id="scWave" aria-label="整段音频波形与当前片段范围"></canvas><p class="note">深色区域 = 片段实际播放的部分。</p></div></div>`;
+    const tk = $('#scTrack'), knob = (o, key, label, min, max, def, fmt) => o && tk.append(SL.UI.knob({label, min, max, value: o[key], def, step: .01, format: fmt, color: t.color, onInput: v => { o[key] = v; this.applyMix(); }, onChange: () => this.save()}));
+    knob(t, 'vol', '音量', 0, 1.5, .9, v => `${Math.round(v * 100)}%`);
+    knob(t, 'pan', '声像', -1, 1, 0, v => Math.abs(v) < .02 ? 'C' : `${v < 0 ? 'L' : 'R'}${Math.round(Math.abs(v) * 100)}`);
+    knob(t, 'send', '空间发送', 0, 1, .1, v => `${Math.round(v * 100)}%`);
+    if (r) $('#scKnobs').append(SL.UI.knob({label: '片段增益', size: 'lg', min: 0, max: 2, value: r.gain ?? 1, def: 1, step: .01, color: t.color, format: v => `${(20 * Math.log10(Math.max(v, .001))).toFixed(1)}dB`, onInput: v => { r.gain = v; }, onChange: () => { this.renderRegion(r.id); this.save(); }}),
+      SL.UI.knob({label: '起始偏移', size: 'lg', min: 0, max: Math.max(.1, (clip?.duration || 1) - .1), value: r.offset, def: 0, step: .01, color: t.color, format: v => `${v.toFixed(2)}s`, onInput: v => { r.offset = v; if (clip) r.len = Math.min(r.len, Math.max(.25, (clip.duration - v) * this.bps)); }, onChange: () => { this.renderRegion(r.id); this.layout(); this.save(); this.renderAudioEditor(host, t); }}));
+    $('#scAudioReplace').addEventListener('click', () => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'audio/*'; inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { const c2 = await SL.Clips.add(f); this.snapshot(); for (const x of t.regions) { x.clip = c2.id; x.offset = 0; x.len = Math.max(.25, c2.duration * this.bps); } t.name = c2.name.replace(/\.[^.]+$/, '').slice(0, 40); this.render(); this.renderEditor(); this.save(); } catch { this.toast('音频无法解码'); } }; inp.click(); });
+    $('#scAudioRef').addEventListener('click', () => { if (clip && APP.reference) APP.reference.analyzeClip(clip, {fromTrack: t.id}); else this.toast('音频尚未载入'); });
+    const cv = $('#scWave'), f = SL.UI.fit(cv);
+    if (f && clip) {
+      const {ctx, w, h} = f, pts = SL.Clips.window(clip, 0, clip.duration, Math.max(60, Math.floor(w)));
+      const a = r ? r.offset / clip.duration : 0, b = r ? Math.min(1, (r.offset + r.len / this.bps) / clip.duration) : 1;
+      for (let i = 0; i < pts.length; i++) { const x = i / pts.length * w, u = i / pts.length, v = pts[i] * h * .46; ctx.fillStyle = u >= a && u <= b ? t.color : 'rgba(35,32,50,.18)'; ctx.fillRect(x, h / 2 - v, Math.max(1, w / pts.length), v * 2); }
+      ctx.strokeStyle = 'rgba(35,32,50,.5)'; ctx.setLineDash([3, 3]); for (const u of [a, b]) { ctx.beginPath(); ctx.moveTo(u * w, 0); ctx.lineTo(u * w, h); ctx.stroke(); } ctx.setLineDash([]);
+    }
+    this.roll.draw();
   }
   buildKeys(host, t) {
     const inst = INS.BY_ID[t.inst], perc = inst.engine === 'perc';
@@ -458,36 +580,37 @@ class Arranger {
     host.onpointerup = host.onpointercancel = () => { down = null; $$('[data-on]', host).forEach(x => delete x.dataset.on); this.noteOff('kb'); };
   }
   updateFingerprint(t) {
-    const key = `${t.inst}|${JSON.stringify(t.params)}`; if (key === this.fpKey || !$('#scPrint')?.clientWidth) return; this.fpKey = key;
+    if (isAudio(t)) return;
+    const key = `${t.inst}|${JSON.stringify(t.params)}|${t.profile ? t.profile.label || 'p' : ''}`; if (key === this.fpKey || !$('#scPrint')?.clientWidth) return; this.fpKey = key;
     clearTimeout(this._fp);
     this._fp = setTimeout(async () => {
-      const fp = await INS.fingerprint(t.inst, t.params, this.previewNote(t)).catch(() => null);
+      const fp = await INS.fingerprint(t.inst, t.params, this.previewNote(t), 1.6, {profile: t.profile}).catch(() => null);
       if (this.track()?.id === t.id) SL.UI.drawFingerprint($('#scPrint'), fp, t.color);
     }, 160);
   }
 
   /* ---------- 声音 ---------- */
   async ready() { if (!this.audio.audible) await APP.enableSound?.(); if (!this.audio.ctx) return false; this.ensureStrips(); this.applyMix(); return true; }
-  extra(t) { return {dna: this.engine.renderers().dna.final, link: t.link, key: this.scale().root, prev: t._prev, prevEnd: t._prevEnd, life: (n, p) => this.lifeNote(t, n, p)}; }
+  extra(t) { return {dna: this.engine.renderers().dna.final, link: t.link, key: this.scale().root, prev: t._prev, prevEnd: t._prevEnd, profile: t.profile, life: (n, p) => this.lifeNote(t, n, p)}; }
   lifeNote(t, n, p) {
     const sound = this.engine.renderers().sound;
     this.audio.playEvent({at: n.when - this.audio.origin - this.config.soaMs / 1000, kind: 'touch', midi: n.m, gain: n.vel * (p.level ?? .85) * 1.1, pan: sound.pan, strip: t.id}, sound);
   }
   play(t, n) {
-    const s = this.audio.strips[t.id]; if (!s) return;
+    const s = this.audio.strips[t.id]; if (!s || isAudio(t)) return;
     const end = INS.play(this.audio.ctx, s.input, t.inst, t.params, n, this.extra(t));
     t._prev = n.m; t._prevEnd = n.when + n.dur;
     if (t.react > .02) this.visQueue.push({at: n.when, t, m: n.m, v: n.vel});
     return end;
   }
   async audition(t, m, v = .8) {
-    if (!t || !(await this.ready())) return;
+    if (!t || isAudio(t) || !(await this.ready())) return;
     const inst = INS.BY_ID[t.inst], dur = ['bowed', 'wind', 'synth'].includes(inst.engine) ? .6 : .9;
     this.play(t, {m, when: this.audio.ctx.currentTime + .01, dur, vel: v});
   }
   /* 实时弹奏：持续类音色在松键时释放，拨弦 / 敲击类自然衰减 */
   async noteOn(t, m, v, key) {
-    if (!t || !(await this.ready())) return;
+    if (!t || isAudio(t) || !(await this.ready())) return;
     this.noteOff(key);
     const inst = INS.BY_ID[t.inst], s = this.audio.strips[t.id], c = this.audio.ctx, g = c.createGain(), held = ['bowed', 'wind', 'synth'].includes(inst.engine);
     g.connect(s.input); const n = {m, when: c.currentTime + .005, dur: held ? 12 : 1.2, vel: v};
@@ -511,11 +634,18 @@ class Arranger {
   cycleActive() { const c = this.p.cycle; return c.on && c.end - c.start >= .25 && this.b0 < c.end; }
   posOfE(E) { const c = this.p.cycle; let p = this.b0 + E; if (this.cycleActive() && p >= c.end) p = c.start + ((p - c.end) % (c.end - c.start)); return p; }
   positionNow() { if (!this.playing || !this.audio.ctx) return this.pos; return this.posOfE(Math.max(0, (this.audio.ctx.currentTime - this.t0) * this.bps)); }
-  setBpm(v) { if (!Number.isFinite(v)) return; const pos = this.positionNow(); this.p.bpm = clamp(Math.round(v), 30, 220); if (this.playing) { this.b0 = pos; this.t0 = this.audio.ctx.currentTime; this.schedE = 0; } this.syncTransport(); this.save(); }
+  setBpm(v) {
+    if (!Number.isFinite(v)) return; const pos = this.positionNow(), nb = clamp(Math.round(v), 30, 220), k = nb / this.p.bpm;
+    /* 外部音频不伸缩：速度改变时按真实时长换算片段长度 */
+    if (k !== 1) for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) r.len = Math.max(.25, r.len * k);
+    this.p.bpm = nb; if (this.playing) { this.stopAudio(.01); this.b0 = pos; this.t0 = this.audio.ctx.currentTime; this.schedE = 0; this._lastEnd = null; }
+    if (k !== 1 && this.p.tracks.some(isAudio)) { for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) this.renderRegion(r.id); }
+    this.syncTransport(); this.save();
+  }
   async toggle() { if (this.playing) this.stop(); else await this.start(); }
   async start(from = this.pos) {
     if (!(await this.ready())) return;
-    this.allOff(); this.b0 = from; this.t0 = this.audio.ctx.currentTime + .06; this.schedE = 0; this.playing = true;
+    this.allOff(); this.stopAudio(.01); this.b0 = from; this.t0 = this.audio.ctx.currentTime + .06; this.schedE = 0; this._lastEnd = null; this.playing = true;
     for (const t of this.p.tracks) { t._prev = null; t._prevEnd = null; }
     for (const id of Object.keys(this.history)) delete this.history[id];
     clearInterval(this.timer); this.timer = setInterval(() => this.schedule(), 25); this.schedule();
@@ -526,7 +656,7 @@ class Arranger {
     if (!this.playing) return;
     this.pos = this.positionNow(); this.playing = false; clearInterval(this.timer);
     if (this.rec) this.endTake();
-    this.allOff(); this.syncTransport();
+    this.allOff(); this.stopAudio(); this.syncTransport();
   }
   locate(b) { const was = this.playing; if (was) this.stop(); this.pos = Math.max(0, b); this.placePlayhead(); if (was) this.start(this.pos); }
   schedule() {
@@ -535,15 +665,24 @@ class Arranger {
     while (E < E1 - 1e-9 && guard++ < 32) {
       const p = this.posOfE(E); let span = E1 - E;
       if (this.cycleActive()) span = Math.min(span, this.p.cycle.end - p);
-      this.scheduleRange(p, p + span, this.t0 + E / bps); E += span;
+      const jump = this._lastEnd == null || Math.abs(p - this._lastEnd) > 1e-6;
+      this.scheduleRange(p, p + span, this.t0 + E / bps, jump); E += span; this._lastEnd = p + span;
     }
     this.schedE = Math.max(this.schedE, E1);
     if (!this.cycleActive() && this.positionNow() > this.songEnd() + .5 && !this.stemRun) this.stop();
     if (this.p.followLife) { let b = this.config.bpm || 60; while (b < 56) b *= 2; while (b > 140) b /= 2; if (Math.abs(b - this.p.bpm) > .6) this.setBpm(b); }
   }
-  scheduleRange(p0, p1, tAt) {
+  scheduleRange(p0, p1, tAt, jump = false) {
     const bps = this.bps, cEnd = this.cycleActive() ? this.p.cycle.end : Infinity;
     for (const t of this.p.tracks) {
+      if (isAudio(t)) {
+        for (const r of t.regions) {
+          const until = Math.min(r.len, cEnd - r.start);
+          if (r.start >= p0 && r.start < p1) this.playAudioRegion(t, r, 0, tAt + (r.start - p0) / bps, until);
+          else if (jump && r.start < p0 && r.start + r.len > p0) this.playAudioRegion(t, r, p0 - r.start, tAt, until);
+        }
+        continue;
+      }
       for (const r of t.regions) {
         if (r.start >= p1 || r.start + r.len <= p0) continue;
         for (const n of r.notes) {
@@ -602,7 +741,7 @@ class Arranger {
     if (!deckOpen) return;
     const typingMap = {a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16};
     if (this.typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (k in typingMap) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const t = this.track(); if (!t) { this.toast('先选择一条乐器轨'); return; } const inst = INS.BY_ID[t.inst]; const base = inst.engine === 'perc' ? 36 : this.scale().root + this.octave * 12; this.noteOn(t, base + typingMap[k], this.vel, `key:${k}`); return; }
+      if (k in typingMap) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const t = this.track(); if (!t) { this.toast('先选择一条乐器轨'); return; } if (isAudio(t)) { this.toast('外部音频轨不能弹奏 · 请选择乐器轨'); return; } const inst = INS.BY_ID[t.inst]; const base = inst.engine === 'perc' ? 36 : this.scale().root + this.octave * 12; this.noteOn(t, base + typingMap[k], this.vel, `key:${k}`); return; }
       if (k === 'z' || k === 'x') { e.preventDefault(); e.stopImmediatePropagation(); this.octave = clamp(this.octave + (k === 'z' ? -1 : 1), -3, 3); this.toast(`八度 ${this.octave >= 0 ? '+' : ''}${this.octave}`); return; }
       if (k === 'c' || k === 'v') { e.preventDefault(); e.stopImmediatePropagation(); this.vel = clamp(this.vel + (k === 'c' ? -.1 : .1), .1, 1); this.toast(`力度 ${Math.round(this.vel * 127)}`); return; }
     }
@@ -651,10 +790,12 @@ class Arranger {
     const chordBase = s.intervals.map(x => x - (s.intervals[0] >= 60 ? 12 : 0));
     const fit = ms => ms.map(m => { while (m < 50) m += 12; while (m > 76) m -= 12; return m; }).sort((a, b) => a - b);
     const shifts = eastern ? [0, 0, 0, 0] : [0, 5, 0, 7];
+    const bgCh = APP.backdrop?.active && APP.backdrop.opts.chords ? APP.backdrop.progression() : null;
     const padNotes = [], bassNotes = [];
     shifts.forEach((sh, k) => {
       let tones = fit(chordBase.slice(0, 4).map(m => m + sh));
       if (eastern && k % 2) tones = fit([...tones.slice(0, 3), sc.root + deg[(k + 1) % L] + 12]);
+      if (bgCh?.length) tones = fit(bgCh[k % bgCh.length].notes.slice(0, 4));
       tones = [...new Set(tones.map(m => +m.toFixed(2)))];
       for (const m of tones) padNotes.push({t: k * 8, d: 7.9, m, v: .55});
       const root = Math.min(...tones); let bm = root; while (bm > 50) bm -= 12; while (bm < 33) bm += 12;
@@ -690,7 +831,7 @@ class Arranger {
     mk(bass, '低音', bassNotes, {link: .35, react: .35, vol: .7, send: .1});
     mk(perc, '节奏', hits, {link: .3, react: .55, vol: .6, send: .15});
     this.p.bpm = bpm; this.p.bars = 8; this.p.cycle = {on: true, start: 0, end: beats};
-    this.p.derivation = {at: new Date().toISOString(), material: cfg.material, model, modelName: s.modelName, scale: sc.label, root: sc.root, bpm, scene: cfg.scene, dna: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v.toFixed(3)])), rules: {lead: `${cfg.voice !== 'auto' && SL.VOICE_PRESETS?.[cfg.voice] ? `音色配方「${SL.VOICE_PRESETS[cfg.voice].name}」` : `材质「${MATERIALS[cfg.material]?.name}」`} → 发声模型「${s.modelName}」→ ${INS.BY_ID[lead].name}`, tempo: `律动 ${f.motion.toFixed(2)} · Q弹 ${f.bounce.toFixed(2)} → ${bpm} BPM`, phrase: {breath: '呼吸：两小节一句、句尾留白', growth: '生长：音符逐渐加密', memory: '记忆：后四小节为前四小节的变形召回'}[cfg.scene], gate: `Q弹 → 断奏比例 ${gate.toFixed(2)}`, harmony: eastern ? '东方：空五度持续 + 换色，不设解决' : '调性：I · IV · I · V（两小节一换）'}};
+    this.p.derivation = {at: new Date().toISOString(), material: cfg.material, model, modelName: s.modelName, scale: sc.label, root: sc.root, bpm, scene: cfg.scene, dna: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v.toFixed(3)])), rules: {lead: `${cfg.voice !== 'auto' && SL.VOICE_PRESETS?.[cfg.voice] ? `音色配方「${SL.VOICE_PRESETS[cfg.voice].name}」` : `材质「${MATERIALS[cfg.material]?.name}」`} → 发声模型「${s.modelName}」→ ${INS.BY_ID[lead].name}`, tempo: `律动 ${f.motion.toFixed(2)} · Q弹 ${f.bounce.toFixed(2)} → ${bpm} BPM`, phrase: {breath: '呼吸：两小节一句、句尾留白', growth: '生长：音符逐渐加密', memory: '记忆：后四小节为前四小节的变形召回'}[cfg.scene], gate: `Q弹 → 断奏比例 ${gate.toFixed(2)}`, harmony: bgCh?.length ? `背景和弦：${bgCh.map(c => c.name).join(' → ')}（由背景色彩识别）` : eastern ? '东方：空五度持续 + 换色，不设解决' : '调性：I · IV · I · V（两小节一换）'}};
     this.p.sel = this.p.tracks.find(t => t.role === '旋律')?.id || this.p.sel; this.selRegion = this.track()?.regions[0]?.id || null;
     this.render(); this.renderLibrary(); this.renderEditor(); this.save();
     if (!initial) this.toast(`视觉推导编曲 · ${INS.BY_ID[lead].name} 旋律 / ${INS.BY_ID[pad].name} 和声 / ${INS.BY_ID[bass].name} 低音 / ${INS.BY_ID[perc].name} · ${bpm} BPM · ${sc.label}`);
@@ -701,7 +842,7 @@ class Arranger {
     if (this.stemRun) return;
     if (!(await this.ready())) { this.toast('请先开启声音'); return; }
     const range = $('#stemRange [aria-pressed="true"]')?.dataset.range || 'cycle', ids = [];
-    if ($('#stemEngine').checked) ids.push(...LAYERS.map(l => l.id));
+    if ($('#stemEngine').checked) ids.push(...this.layers().map(l => l.id));
     if ($('#stemInst').checked) ids.push(...this.p.tracks.map(t => t.id));
     let from = 0, beats = null;
     if (range === 'cycle') { from = this.p.cycle.start; beats = this.p.cycle.end - this.p.cycle.start; }
@@ -726,8 +867,8 @@ class Arranger {
     if (!cap || !cap.frames) { this.toast('没有录到声音'); return; }
     this.toast('正在打包分轨…');
     const files = [], P = SL.Pack, skip = $('#stemSkip').checked, lines = [], sr = cap.sampleRate, names = {};
-    for (const l of LAYERS) names[l.id] = [l.en.replace(/\s+/g, '-'), l.name];
-    for (const t of this.p.tracks) names[t.id] = [INS.BY_ID[t.inst].en.replace(/\s+/g, '-'), t.name];
+    for (const l of this.layers()) names[l.id] = [l.en.replace(/\s+/g, '-'), l.name];
+    for (const t of this.p.tracks) names[t.id] = [isAudio(t) ? 'Audio' : INS.BY_ID[t.inst].en.replace(/\s+/g, '-'), t.name];
     let idx = 0;
     cap.list.forEach((id, i) => {
       const chunks = cap.chunks[i], peak = P.peakOf(chunks);
@@ -737,8 +878,8 @@ class Arranger {
       files.push({name: `stems/${file}`, data: P.wav24(chunks, cap.frames, sr)});
       lines.push(`  ${file}  峰值 ${(20 * Math.log10(Math.max(peak, 1e-6))).toFixed(1)} dBFS`);
     });
-    if ($('#stemMidi').checked && this.p.tracks.length) {
-      const mt = this.p.tracks.map(t => ({name: t.name, program: INS.GM[t.inst] || 0, drum: INS.isDrum(t.inst), notes: t.regions.flatMap(r => r.notes.filter(n => n.t < r.len).map(n => ({beat: r.start + n.t - run.from, len: Math.min(n.d, r.len - n.t), m: n.m, v: n.v}))).filter(n => n.beat >= 0)}));
+    if ($('#stemMidi').checked && this.p.tracks.some(t => !isAudio(t))) {
+      const mt = this.p.tracks.filter(t => !isAudio(t)).map(t => ({name: t.name, program: INS.GM[t.inst] || 0, drum: INS.isDrum(t.inst), notes: t.regions.flatMap(r => r.notes.filter(n => n.t < r.len).map(n => ({beat: r.start + n.t - run.from, len: Math.min(n.d, r.len - n.t), m: n.m, v: n.v}))).filter(n => n.beat >= 0)}));
       files.push({name: 'arrangement.mid', data: P.midi({bpm: this.p.bpm, name: '声音实验室 · 视觉推导编曲', tracks: mt})});
     }
     const s = this.engine.renderers().sound;
@@ -772,7 +913,7 @@ class Arranger {
       this._m = now;
       const inter = clamp((this.engine.pointer.down ? .4 : 0) + this.engine.motion.speed * .45 + Math.abs(this.engine.state.compression) * 1.4 + this.engine.state.stretch * .6 + Math.abs(this.engine.state.jelly) * .4);
       const levels = {input: inter};
-      if (c) { for (const l of LAYERS) levels[l.id] = this.audio.stripLevel(l.id); for (const t of this.p.tracks) levels[t.id] = this.audio.stripLevel(t.id); }
+      if (c) { for (const l of this.layers()) levels[l.id] = this.audio.stripLevel(l.id); for (const t of this.p.tracks) levels[t.id] = this.audio.stripLevel(t.id); }
       for (const cv of $$('#arrRows .th-meter')) {
         const id = cv.dataset.meter.replace(/^eng:/, ''), lv = levels[id] || 0, s = this.audio.strips[id];
         SL.UI.meter(cv, id === 'input' ? inter * .55 : lv, id === 'input' ? inter : s?.peak || 0, cv.closest('.arr-row').classList.contains('arr-inst') ? cv.closest('.arr-row').style.getPropertyValue('--c') || '#b48fd8' : '#8fb7a9');
@@ -784,7 +925,7 @@ class Arranger {
       }
       const dna = this.engine.renderers().dna.final;
       const key = this.scale().label.split(' · ')[0].replace(/ \+ 和弦音$/, ''); if ($('#arrKey').textContent !== key) $('#arrKey').textContent = key;
-      for (const el of $$('#arrRows .lane-dna[data-dna]')) { const l = LAYERS.find(x => x.id === el.dataset.dna); if (l) el.textContent = l.dna.map(k => `${DNA_NAMES[k] || k} ${dna[k].toFixed(2)}`).join(' · '); }
+      for (const el of $$('#arrRows .lane-dna[data-dna]')) { const l = this.layers().find(x => x.id === el.dataset.dna); if (l) el.textContent = l.readout ? l.readout() : l.dna.map(k => `${DNA_NAMES[k] || k} ${dna[k].toFixed(2)}`).join(' · '); }
       if (this.engineSel && this.p.sel === `eng:${this.engineSel.id}`) this.updateEngineEditor(dna);
     }
     if (now - this.lastCurve > 140) {
@@ -799,7 +940,7 @@ class Arranger {
     }
     if (now - this.lastMod > 160) {
       this.lastMod = now; const t = this.track();
-      if (t && this.paramKnobs && this.p.sel === t.id) {
+      if (t && !isAudio(t) && this.paramKnobs && this.p.sel === t.id) {
         const m = INS.modulate(INS.BY_ID[t.inst], t.params, this.engine.renderers().dna.final, t.link);
         for (const [k, el] of Object.entries(this.paramKnobs)) el.knob.setMod(INS.SPEC[k]?.vis ? m[k] : null);
         this.updateFingerprint(t);

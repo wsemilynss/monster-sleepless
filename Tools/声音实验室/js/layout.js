@@ -433,5 +433,20 @@ function init(opts = {}) {
   syncZones(); setDevice(store.device);
 }
 
-SL.Layout = {init, freeRect, setDevice, layoutDevice, resetAll, enhanceRanges, syncNumbers, screenGlow, setWorkspace, syncZones, get device() { return store.device; }, get workspace() { return store.ws; }, DEVICES, WORKSPACES};
+/* 工程文件：保存 / 复原完整版式（版式、停靠分区、浮动面板位置、折叠、取景设备） */
+function getState() { return JSON.parse(JSON.stringify(store)); }
+function setState(s) {
+  if (!s || s.v !== 3) return;
+  for (const p of panels.values()) dock(p);
+  store = {...store, ...JSON.parse(JSON.stringify(s))};
+  for (const p of panels.values()) {
+    if (store.collapsed[p.def.id] && p.el.querySelector('[data-collapse]')) p.el.dataset.collapsed = 'true'; else delete p.el.dataset.collapsed;
+    if (store.panels[p.def.id]) { order.push(p); if (enabled) place(p); }
+  }
+  order.forEach((x, i) => { x.el.style.zIndex = String(30 + i); });
+  setSnap(store.snap); $$('[data-workspace-set]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.workspaceSet === store.ws)));
+  syncZones(); setDevice(store.device); save(); setTimeout(() => { syncZones(); onChange(); }, 280);
+}
+
+SL.Layout = {init, freeRect, setDevice, layoutDevice, resetAll, enhanceRanges, syncNumbers, screenGlow, setWorkspace, syncZones, getState, setState, get device() { return store.device; }, get workspace() { return store.ws; }, DEVICES, WORKSPACES};
 })();

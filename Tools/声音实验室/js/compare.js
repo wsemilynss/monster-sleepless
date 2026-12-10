@@ -55,6 +55,8 @@ class CompareUI {
     }
   }
   setFocus(id) { this.focus = id; document.body.dataset.pairFocus = id ? PAIRS.find(p => p.id === id).dna : ''; window.dispatchEvent(new CustomEvent('pair-focus', {detail: id ? PAIRS.find(p => p.id === id) : null})); }
+  /* 研究报告用：每对映射最近 12 秒的相关系数（静止时为 null） */
+  summary() { return this.rows.map(({p}) => { const h = this.hist.get(p.id); return {id: p.id, visual: p.v[1], sound: p.a[0], dna: p.dna, r: correlation(h.v, h.a), samples: h.v.length}; }); }
   update(now) {
     if (now - this.last < 100) return; this.last = now;
     const render = this.engine.renderers(), vd = render.vd, s = render.sound, f = this.getFeatures(), pal = SL.Vision.palette(this.config, render.visual);

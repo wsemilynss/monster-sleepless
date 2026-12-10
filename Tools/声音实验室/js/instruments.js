@@ -240,6 +240,10 @@ def({id: 'fm-bell', name: 'FM 钟', en: 'FM Bell', cat: 'mallet', engine: 'fm', 
   p: {level: .6, tone: .6, decay: .7, bark: .2, trem: 0},
   ops: [{ratio: 3.5, index: 4, decay: 2.4}, {ratio: 7.1, index: .8, decay: .3}], t60: [2, 7],
   note: '非整数频率比的 FM 产生钟一样的非谐分音。'});
+/* ---------- 参考模拟：由本地音频识别出的谐波谱 / 频谱包络 / 包络 / 颤音 / 噪声比例重建音色 ---------- */
+def({id: 'resynth', name: '参考模拟音色', en: 'Reference Resynth', cat: 'life', engine: 'resynth', color: '#7fa7c9', range: [24, 108],
+  p: {level: .8, bright: .5, atk: .12, dec: .45, sus: .6, rel: .4, noise: .15, vibrato: .15, body: .5},
+  note: '加法重合成：谐波幅度、频谱包络、起音 / 衰减、颤音与气息噪声都取自导入的参考音频。旋钮在识别值上微调。'});
 /* ---------- 鼓 ---------- */
 def({id: 'drum-kit', name: '电子鼓组', en: 'Electronic Kit', cat: 'drums', engine: 'perc', kit: 'kit', color: '#7a7488', range: [35, 51],
   p: {level: .8, tune: 0, decay: .5, tone: .55},
@@ -523,6 +527,43 @@ function playSynth(ctx, out, inst, p, n, x) {
   reclaim(sources, nodes); return stop;
 }
 
+/* ---------- 参考模拟（加法重合成） ---------- */
+const DEFAULT_PROFILE = {harm: [1, .5, .33, .25, .2, .16, .13, .1, .08, .06, .05, .04], noiseHz: 3000, noiseQ: .8, vibHz: 5.2, vibCt: 14};
+function envAt(env, hz) {
+  const b = env.bands, n = b.length, u = Math.log(Math.max(hz, 1) / env.f0) / Math.log(env.f1 / env.f0) * (n - 1);
+  if (u <= 0) return b[0]; if (u >= n - 1) return b[n - 1];
+  const i = Math.floor(u), t = u - i; return b[i] * (1 - t) + b[i + 1] * t;
+}
+function playResynth(ctx, out, inst, p, n, x) {
+  const pr = x.profile || DEFAULT_PROFILE, f = midiHz(n.m), end = n.when + n.dur;
+  const A = .001 + p.atk ** 2 * 2.2, D = .02 + p.dec ** 2 * 2, S = p.sus, R = .02 + p.rel ** 2 * 4, stop = end + R * 1.2 + .05;
+  const tilt = (p.bright - .5) * 1.6, amps = [];
+  for (let k = 1; k <= 24 && f * k < nyq(ctx); k++) {
+    let a = pr.harm ? (pr.harm[k - 1] ?? pr.harm[pr.harm.length - 1] * .5 ** (k - pr.harm.length)) : pr.env ? 10 ** ((envAt(pr.env, f * k) - envAt(pr.env, f)) / 20) : 1 / k;
+    amps.push(Math.max(0, a) * k ** tilt);
+  }
+  const top = Math.max(...amps, 1e-6), harm = amps.map(a => Math.round(a / top * 200) / 200);
+  const amp = ctx.createGain(), shelf = ctx.createBiquadFilter(), sources = [], nodes = [amp, shelf];
+  shelf.type = 'lowshelf'; shelf.frequency.value = 260; shelf.gain.value = (p.body - .5) * 14;
+  shelf.connect(amp); amp.connect(out);
+  env(amp.gain, n.when, p.level * (.3 + n.vel * .7) * .3, A, D, S, R, end);
+  const voices = pr.ensemble ? [-pr.ensemble, pr.ensemble] : [0];
+  const vib = p.vibrato > .01 ? ctx.createOscillator() : null, vg = vib ? ctx.createGain() : null;
+  if (vib) { vib.frequency.value = pr.vibHz || 5.2; vg.gain.setValueAtTime(0, n.when); vg.gain.linearRampToValueAtTime(p.vibrato * (pr.vibCt || 14), n.when + .18 + A); vib.connect(vg); vib.start(n.when); vib.stop(stop); sources.push(vib); nodes.push(vg); }
+  for (const det of voices) {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.setPeriodicWave(wave(ctx, harm)); o.frequency.value = f; o.detune.value = det; g.gain.value = 1 / Math.sqrt(voices.length);
+    if (vg) vg.connect(o.detune);
+    o.connect(g); g.connect(shelf); o.start(n.when); o.stop(stop); sources.push(o); nodes.push(g);
+  }
+  if (p.noise > .01) {
+    const ns = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+    ns.buffer = noiseBuf(ctx); ns.loop = true; bp.type = 'bandpass'; bp.frequency.value = clamp(pr.noiseHz || f * 3, 120, nyq(ctx) * .9); bp.Q.value = pr.noiseQ || .8;
+    ng.gain.setValueAtTime(0, n.when); ng.gain.linearRampToValueAtTime(p.noise * .6, n.when + Math.max(.004, A * .6)); ng.gain.setTargetAtTime(p.noise * .6 * (.3 + S * .7), n.when + A, Math.max(.01, D / 3));
+    ns.connect(bp); bp.connect(ng); ng.connect(shelf); ns.start(n.when, (f * 7) % 1.7); ns.stop(stop); sources.unshift(ns); nodes.push(bp, ng);
+  }
+  reclaim(sources, nodes); return stop;
+}
+
 /* ---------- 打击乐 ---------- */
 function playPerc(ctx, out, inst, p, n) {
   const piece = PIECES[inst.kit][Math.round(n.m)]; if (!piece) return n.when;
@@ -578,7 +619,7 @@ function play(ctx, out, id, values, n, x = {}) {
   const note = {m: n.m, when: Math.max(n.when, ctx.currentTime), dur: Math.max(.03, n.dur), vel: clamp(n.vel ?? .8)};
   if (inst.engine === 'life') { x.life?.(note, p); return note.when + note.dur + 1; }
   active++;
-  const fn = {pluck: playPluck, modal: playModal, fm: playFM, bowed: playBowed, wind: playWind, synth: playSynth, perc: playPerc}[inst.engine];
+  const fn = {pluck: playPluck, modal: playModal, fm: playFM, bowed: playBowed, wind: playWind, synth: playSynth, perc: playPerc, resynth: playResynth}[inst.engine];
   let end = note.when + note.dur;
   try { end = fn(ctx, out, inst, p, note, x); } catch (e) { console.warn('instrument', id, e); }
   const offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
@@ -587,16 +628,16 @@ function play(ctx, out, id, values, n, x = {}) {
   return end;
 }
 /* 音色指纹：离线渲染一个音，得到波形与频谱（用于音色编辑区的可视化） */
-async function fingerprint(id, values, m = 60, seconds = 1.6) {
+async function fingerprint(id, values, m = 60, seconds = 1.6, extra = {}) {
   const inst = BY_ID[id]; if (!inst || inst.engine === 'life') return null;
   const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext; if (!OAC) return null;
   const sr = 22050, ctx = new OAC(1, Math.floor(sr * seconds), sr), out = ctx.createGain(); out.connect(ctx.destination);
   const notes = inst.engine === 'perc' ? Object.keys(PIECES[inst.kit]).slice(0, 4).map((k, i) => ({m: Number(k), when: i * .32, dur: .2, vel: .9})) : [{m, when: .01, dur: seconds * .6, vel: .85}];
-  for (const n of notes) play(ctx, out, id, values, n, {key: 60});
+  for (const n of notes) play(ctx, out, id, values, n, {key: 60, ...extra});
   const buf = await ctx.startRendering();
   return {data: buf.getChannelData(0), sr, seconds};
 }
 const isDrum = id => BY_ID[id]?.engine === 'perc';
 const pieceName = (id, m) => PIECES[BY_ID[id]?.kit]?.[m]?.[0] || null;
-SL.Instruments = {CATEGORIES, SPEC, LIST: I, BY_ID, PIECES, GM, play, params, modulate, fingerprint, isDrum, pieceName};
+SL.Instruments = {CATEGORIES, SPEC, LIST: I, BY_ID, PIECES, GM, play, params, modulate, fingerprint, isDrum, pieceName, envAt};
 })();

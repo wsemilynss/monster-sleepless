@@ -22,9 +22,14 @@
 <script src="js/production.js" defer></script>
 <script src="js/recorder.js" defer></script>
 <script src="js/export.js" defer></script>
+<script src="js/assets.js" defer></script>
 <script src="js/pianoroll.js" defer></script>
 <script src="js/main.js" defer></script>
 <script src="js/tracks.js" defer></script>
+<script src="js/backdrop.js" defer></script>
+<script src="js/reference.js" defer></script>
+<script src="js/report.js" defer></script>
+<script src="js/project.js" defer></script>
 <script src="js/theory.js" defer></script>
 </head>
 <body data-view="studio" data-module="arrange" data-scene="breath" data-motion="on" data-recording="off" data-device="full" data-object="pet" data-tool="squeeze" data-deck="closed" data-sheet="stage" data-workspace="design">
@@ -47,8 +52,19 @@
   </nav>
   <div class="top-actions">
     <div class="seg device-seg" role="group" aria-label="取景"><button type="button" data-device="full" aria-pressed="true" title="全屏取景"><i class="dv dv-full"></i><span>全屏</span></button><button type="button" data-device="phone" aria-pressed="false" title="手机取景"><i class="dv dv-phone"></i><span>手机</span></button><button type="button" data-device="tablet" aria-pressed="false" title="平板取景"><i class="dv dv-tablet"></i><span>平板</span></button></div>
+    <details class="menu" id="fileMenu"><summary class="ghost" title="打开 / 保存项目文件（Ctrl+O / Ctrl+S）">文件</summary><div class="menu-pop glass file-pop">
+      <p class="eyebrow">PROJECT · 项目文件 .soundlab</p>
+      <label class="project-name" for="projectTitle"><small>项目名称</small><input id="projectTitle" data-project-title maxlength="40" placeholder="未命名项目" autocomplete="off"></label>
+      <button id="projectOpen" type="button"><b>打开…</b><small>完整复原项目当时的效果与状态 · Ctrl+O · 也可把文件拖进窗口</small></button>
+      <button id="projectSave" type="button"><b>保存…</b><small>全部参数 · 分轨编曲与外部音频 · 背景 · 参考音频与识别 · 导入对象 · 版式与面板 · 评价记录 · Ctrl+S</small></button>
+      <p class="note" id="projectStatus"></p>
+    </div></details>
+    <input id="projectFile" type="file" accept=".soundlab,.json,application/json" hidden>
     <details class="menu" id="importMenu"><summary class="ghost">导入</summary><div class="menu-pop glass">
       <label for="importObject"><b>视觉交互对象…</b><small>网页 .html · 算法 .js · 着色器 .glsl · 图像 / 视频</small></label>
+      <label for="bgFile"><b>背景图像 / 视频…</b><small>主体折射背景 · 识别为氛围音乐与和弦，加入编曲视觉推导层</small></label>
+      <label for="audioFile"><b>参考音频 · 识别与模拟…</b><small>速度 / 调式 / 和弦 / 旋律 / 音色 → 分轨模拟到制作台，并更新视觉推导层</small></label>
+      <button id="importAudioTrack" type="button"><b>外部音频轨…</b><small>WAV / MP3 / M4A… 放进分轨编曲，可混音与分轨导出</small></button>
       <label for="importPalette"><b>色彩文件 JSON…</b><small>生境光谱场色谱 · 设计 token · 颜色数组</small></label>
       <label for="importConfig"><b>实验 / 制作配置 JSON…</b><small>恢复全部参数</small></label>
       <label for="importArrangement"><b>编曲工程 JSON…</b><small>分轨、片段、音符与音色参数</small></label>
@@ -135,6 +151,23 @@
         </div>
         <div class="example-row"><span>示例：</span><button type="button" class="text-button" data-example="button">呼吸按钮 .js</button><button type="button" class="text-button" data-example="shader">软光着色器 .glsl</button><button type="button" class="text-button" data-example="web">果冻按钮网页 .html</button></div>
       </section>
+      <section class="block" id="backdropBlock"><div class="block-title"><span>背景</span><small>BACKDROP · 氛围与和弦</small></div>
+        <label class="file-picker" id="bgEmpty" for="bgFile"><b>导入背景图像 / 视频…</b><span>主体会真实折射背景；背景色彩被识别为氛围音乐与和弦，并作为新轨加入编曲的视觉推导层。</span></label>
+        <div class="bg-card" id="bgCard" hidden>
+          <div class="bg-head"><i class="bg-thumb" id="bgThumb"></i><div><b id="bgName">—</b><small id="bgKind">—</small></div><button type="button" class="text-button" id="bgRemove">去除背景</button></div>
+          <div class="bg-palette" id="bgPalette" aria-label="背景主色"></div>
+          <div class="recog" id="bgRecog"></div>
+          <div class="bg-chords" id="bgChords" aria-live="polite"></div>
+          <label class="check"><input type="checkbox" id="bgAmb" checked> 氛围音乐 · 持续音 + 气流肌理（背景氛围轨）</label>
+          <label class="check"><input type="checkbox" id="bgChord" checked> 识别和弦并加入（背景和弦轨）</label>
+          <div id="bgRanges" data-no-num>
+            <div class="range-row"><label for="bgLevel">氛围音量</label><output data-bg-out="level"></output><input id="bgLevel" type="range" min="0" max="1" step=".01" data-bg="level"></div>
+            <div class="range-row"><label for="bgBlur">背景虚化<small>景深 · 磨砂玻璃更柔</small></label><output data-bg-out="blur"></output><input id="bgBlur" type="range" min="0" max="1" step=".01" data-bg="blur"></div>
+            <div class="range-row"><label for="bgFade">背景淡化<small>向界面色系退后</small></label><output data-bg-out="fade"></output><input id="bgFade" type="range" min="0" max="1" step=".01" data-bg="fade"></div>
+          </div>
+        </div>
+        <input id="bgFile" type="file" accept="image/*,video/*" hidden>
+      </section>
       <section class="block" data-pet-only><div class="block-title"><span>形态</span><small>FORM · 按钮 → 捏捏乐</small></div>
         <div class="shape-grid" id="shapeGrid"></div>
         <div class="morph-stages" id="morphStages"><button type="button" data-morph="0">按钮</button><button type="button" data-morph=".35">立体</button><button type="button" data-morph=".62">软枕</button><button type="button" data-morph="1">捏捏乐</button></div>
@@ -143,6 +176,8 @@
       <section class="block"><div class="block-title"><span>材质</span><small>MATERIAL → 音色模型</small></div>
         <div class="material-grid" id="materialGrid"></div>
         <p class="note" id="materialNote"></p>
+        <div class="optics" id="materialOptics" aria-label="实际材质光学参数"></div>
+        <details class="mat-tune"><summary>材质微调 <small>粗糙 · 折射率 · 色散 · 吸光</small></summary><div id="materialTune"></div><div class="button-row"><button type="button" class="wide-button" id="matTuneReset">回到材质原值</button></div></details>
       </section>
       <section class="block"><div class="block-title"><span>色彩</span><small>OKLCH · 色系</small></div>
         <div class="palette-strip" id="paletteStrip" aria-label="当前色谱"></div>
@@ -212,7 +247,7 @@
   <aside class="panel glass research-panel" id="researchPanel" data-panel="research" aria-label="研究检查器">
     <header class="panel-head"><div><p class="eyebrow">RESEARCH INSPECTOR</p><h2>实验检查器</h2></div><button class="icon tiny" type="button" data-collapse aria-label="折叠面板">–</button></header>
     <div class="tabs" role="tablist" aria-label="研究类别">
-      <button role="tab" data-tab="mapping" aria-selected="true">映射</button><button role="tab" data-tab="input" aria-selected="false">输入</button><button role="tab" data-tab="record" aria-selected="false">记录</button>
+      <button role="tab" data-tab="mapping" aria-selected="true">映射</button><button role="tab" data-tab="input" aria-selected="false">输入</button><button role="tab" data-tab="record" aria-selected="false">记录</button><button role="tab" data-tab="report" aria-selected="false">报告</button>
     </div>
     <div class="panel-body">
       <section class="tab-panel" data-tab-panel="mapping">
@@ -222,13 +257,46 @@
         <div class="hypothesis-card"><span>待检验假设 · H1 / H2</span><p>共享状态是否比机械同步更能表达连续与因果？由视觉推导的音色是否比随机音色更能形成材料感？这里没有预设正确答案。</p></div>
       </section>
       <section class="tab-panel" data-tab-panel="input" hidden>
-        <div class="block"><div class="block-title"><span>输入声源</span><small>INPUT</small></div><div class="seg full" id="sourceSeg"><button data-source="synth" data-config aria-pressed="true">合成</button><button data-source="mic" data-config aria-pressed="false">麦克风</button><button data-source="file" data-config aria-pressed="false">本地音频</button></div><label class="file-picker" for="audioFile" id="filePicker" hidden><b>选择本地音频</b><span id="fileName">不上传，只在浏览器内分析</span></label><input id="audioFile" type="file" accept="audio/*" hidden><p class="note" id="sourceNote"></p></div>
+        <div class="block"><div class="block-title"><span>输入声源</span><small>INPUT</small></div><div class="seg full" id="sourceSeg"><button data-source="synth" data-config aria-pressed="true">合成</button><button data-source="mic" data-config aria-pressed="false">麦克风</button><button data-source="file" data-config aria-pressed="false">本地音频</button></div><label class="file-picker" for="audioFile" id="filePicker" hidden><b>选择本地音频</b><span id="fileName">可试听；识别后分轨模拟到深度制作台 · 不上传</span></label><input id="audioFile" type="file" accept="audio/*" hidden><p class="note" id="sourceNote"></p>
+          <div class="ref-card" id="refCard" hidden>
+            <div class="ref-head"><div><b id="refName">—</b><small id="refMeta"></small></div><button type="button" class="text-button" id="refClear">移除</button></div>
+            <div class="ref-player"><button type="button" class="ref-play" id="refPlay" aria-label="播放">▶</button><canvas id="refWave" aria-label="参考音频波形：点击定位"></canvas><span id="refTime">00:00 / 00:00</span></div>
+            <div class="ref-row" data-no-num><label class="check"><input type="checkbox" id="refMonitor" checked> 外放试听</label><input type="range" id="refVol" min="0" max="1" step=".01" value=".8" aria-label="试听音量"><label class="check"><input type="checkbox" id="refLoop" checked> 循环</label></div>
+            <div class="ref-progress" id="refProgress" hidden><i></i><span>识别中…</span></div>
+            <div id="refResult" hidden>
+              <div class="ref-kpis" id="refKpis"></div>
+              <p class="ref-cap">和弦进行</p><div class="ref-chords" id="refChords"></div>
+              <p class="ref-cap">识别分轨 · 能量占比</p><div class="recog" id="refStems"></div>
+              <p class="ref-cap">音色质感</p><div id="refTimbre"></div>
+              <p class="ref-cap">A / B 对照</p><div class="seg full small" id="refAB"><button type="button" data-ab="sim" aria-pressed="true">模拟</button><button type="button" data-ab="orig" aria-pressed="false">原声</button><button type="button" data-ab="both" aria-pressed="false">叠听</button></div>
+              <div class="button-row"><button type="button" class="primary small" id="refPlayArr">▶ 在制作台播放</button><button type="button" class="wide-button" id="refSim">重新分轨到制作台</button></div>
+              <p class="ref-cap">模拟相似度</p><div id="refSimilarity"></div><div class="button-row"><button type="button" class="wide-button" id="refEval">评估相似度</button><button type="button" class="wide-button" id="refReanalyse">重新识别</button></div>
+              <p class="ref-cap">视觉推导层</p>
+              <label class="check"><input type="checkbox" id="refAuto" checked> 自动更新视觉推导层（调式 · 音色倾向）</label>
+              <label class="check"><input type="checkbox" id="refTempo" checked> 生命节拍跟随参考速度（音乐拍）</label>
+              <div class="range-row" data-no-num><label for="refStrength">参考强度<small>0 = 只看画面，1 = 声音基因贴近参考</small></label><output id="refStrengthOut">60%</output><input id="refStrength" type="range" min="0" max="1" step=".01" value=".6"></div>
+              <p class="note" id="refApplied"></p>
+              <div class="button-row"><button type="button" class="wide-button" id="refRevert">撤销参考调整</button></div>
+            </div>
+          </div>
+        </div>
         <div class="block"><div class="block-title"><span>信号观察</span><small id="featureSource">MODEL · 2048 FFT</small></div><div class="seg small" id="scopeTabs"><button data-scope="wave" aria-pressed="false">波形</button><button data-scope="spectrum" aria-pressed="true">频谱</button><button data-scope="spectrogram" aria-pressed="false">声谱图</button></div><canvas id="scopeCanvas" aria-label="实时声音信号"></canvas><div class="feature-grid"><span>RMS 能量<b id="rmsFeature">0.000</b></span><span>谱质心 Hz<b id="centroidFeature">—</b></span><span>谱平坦度<b id="flatnessFeature">—</b></span><span>基频 / 置信度<b id="pitchFeature">未判定</b></span></div><p class="note" id="chromaReading">音级候选 · 无输入</p></div>
         <div class="block"><div class="block-title"><span>共享生命状态 X(t)</span><small id="stateClock">00:00</small></div><div id="stateBars"></div></div>
       </section>
       <section class="tab-panel" data-tab-panel="record" hidden>
         <div class="trial-card"><div><span class="record-dot"></span><b id="recordStatus">尚未开始试次</b></div><small id="recordMeta">事件仅在当前页面暂存；主动记录后才保存到本机。</small><div class="trial-fields"><label for="trialId">实验编号</label><input id="trialId" value="E1-BREATH-001" maxlength="40" data-config><label for="deviceSelect">播放设备</label><select id="deviceSelect" data-config><option>耳机</option><option>扬声器</option><option>其他 / 未说明</option></select></div><button id="recordBtn" class="primary wide-button" type="button">开始记录试次</button></div>
         <div class="block"><div class="block-title"><span>体验评价</span><small>1 — 7 · 不作总分</small></div><div id="ratingRows" data-no-num></div><label class="select-label" for="responseNote">自由描述 · 可选</label><textarea id="responseNote" maxlength="600" placeholder="你察觉到的因果、节律、材料或历史……"></textarea><button id="saveResponse" class="wide-button" type="button">保存当前评价</button><p class="note" id="responseStatus">分别评价，不合成未经验证的“生命指数”。</p></div>
+      </section>
+      <section class="tab-panel" data-tab-panel="report" hidden>
+        <div class="block"><div class="block-title"><span>项目综合研究报告</span><small>REPORT</small></div>
+          <label class="select-label" for="reportTitle">项目名称</label><input id="reportTitle" class="text-input" data-project-title maxlength="40" placeholder="未命名项目" autocomplete="off">
+          <p class="note">汇总视觉对象、材质与色彩、声音基因、跨感官相关、分轨编曲、背景、参考音频与模拟相似度、交互事件与体验评价，生成生命感设计分析、评价与建议。</p>
+          <div class="report-dims" id="reportDims" aria-label="七个维度的设计指数（实时）"></div>
+          <p class="note" id="reportHint"></p>
+          <div class="button-row"><button class="primary wide-button" id="reportOpen" type="button">生成研究报告</button></div>
+          <div class="button-row"><button class="wide-button" id="reportHtml" type="button">导出可视化报告 HTML</button><button class="wide-button" id="reportJson" type="button">导出数据 JSON</button></div>
+          <p class="note">设计指数由当前参数按公开公式估计，体验评分来自「记录」中保存的评价；两者分开呈现，不合成单一的生命指数。</p>
+        </div>
       </section>
     </div>
   </aside>
@@ -328,19 +396,24 @@
 <dialog id="helpDialog" class="help-dialog glass"><div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>从看见，到听见，再到调整。</h2></div><button class="icon" id="helpClose" type="button" aria-label="关闭使用说明">×</button></div>
 <ol class="guide">
   <li><b>开始</b>：点「声音」或「开始聆听」后才创建音频。舞台工具：<kbd>捏</kbd> 按住压下、拖动拉伸，松手回弹；<kbd>移</kbd> 在空间里移动（或 Shift + 拖动）；<kbd>转</kbd> 转动（或 Alt / 右键拖动）；<kbd>光</kbd> 拖动光源；滚轮 / 双指缩放推远拉近。</li>
-  <li><b>视觉对象</b>：选择基础造型（方 / 圆角方 / 圆 / 椭圆 / 长方 / 胶囊），用「形态进化」从平面按钮逐渐变成立体、软枕、捏捏乐；选择材质、色彩、光源与空间——声音会即时跟随。</li>
+  <li><b>视觉对象</b>：选择基础造型（方 / 圆角方 / 圆 / 椭圆 / 长方 / 胶囊），用「形态进化」从平面按钮逐渐变成立体、软枕、捏捏乐；选择材质、色彩、光源与空间——声音会即时跟随。材质采用物理着色：影棚环境反射、菲涅耳、按真实厚度折射与吸收、三色色散、全内反射暗边与焦散；「材质微调」可改粗糙 / 折射率 / 色散 / 吸光，下方读数是送进着色器与声音推导的实际值。色彩里的「透明度」让主体变得通透，同时把默认音色推向玻璃分音、更轻更亮的声音。</li>
+  <li><b>背景</b>：「视觉对象 → 背景」或「导入 → 背景图像 / 视频」。主体会折射背景；背景从左到右四个色块被识别成和弦进行（亮 → 大三、暗 → 小三，暖 → 下属、冷 → 属，彩度 → 7 / 9 音），整体明暗与冷暖决定大小调；「背景氛围」「背景和弦」两条新轨自动加入编曲的视觉推导层，去除背景时一并移除。</li>
   <li><b>声音设计</b>：「声音基因」每一行都显示由哪些视觉量推导而来（←）。拖动滑块即在视觉推导值上叠加你的调整，数字框可精确输入；↺ 回到视觉推导。「音色配方」参考系统提示音的质感，只叠加一层可见的偏置。</li>
   <li><b>声画对照</b>：每一格是一对「视觉量 ⇄ 声音量」，实线为视觉、虚线为声音，r 为最近 12 秒相关。频谱用主体色谱着色，主体周围的光环是实时频谱——两边互相可见。</li>
   <li><b>节拍源</b>：心跳、呼吸九态、二十八脉象、步态、潮汐、萤火双闪、萤火同步、Kuramoto 耦合振荡、振荡器、音乐拍，与《生命感研究室》同源；声音事件落在波形的起音点上。</li>
   <li><b>导入</b>：交互网页 / 算法 .js（兼容研究室 <code>function(api, U)</code>）/ 着色器 .glsl / 图像 / 视频在沙箱中运行。识别分三层：物体感（单一主体）、场景感（连续画面）、群体感（多处运动）。连续画面会自动编配为「氛围持续音 + 风声 + 东方散板 + 区域音」，可在「和声」里关闭自动编配。色彩 JSON 可直接使用《生境光谱场》导出的色谱，「色盘」提供预设色系。</li>
   <li><b>分轨编曲</b>：「深度制作台 → 分轨编曲」。上方乐器轨可从「乐器库」加载音色（东方弹拨 / 吹管 / 拉弦 / 金石打击，及键盘、钟琴、弦乐、合成器、鼓组），双击片段进入「钢琴卷帘」写音符；「✦ 视觉推导编曲」由当前画面一次生成旋律 / 和声 / 低音 / 节奏四轨。下方「视觉推导层」是画面实时生成的九个声层，可混音、静音、独奏，播放时画出电平，与「交互输入」轨按时间对齐。</li>
-  <li><b>音色编辑</b>：选中轨道后在底部「音色编辑」用旋钮调音色——外圈彩弧是「视觉联动」后的实际值；「视觉回馈」让每个音符回到画面成为涟漪与弹动；右侧「音色指纹」是离线渲染的声谱图。打开「⌨ 键盘弹奏」用 A–K 演奏，● 录音。</li>
+  <li><b>音色编辑</b>：选中轨道后在底部「音色编辑」用旋钮调音色——外圈彩弧是「视觉联动」后的实际值；「视觉回馈」让每个音符回到画面成为涟漪与弹动；右侧「音色指纹」是离线渲染的声谱图。打开「⌨ 键盘弹奏」用 A–K 演奏，● 录音。「＋ 音频」或把音频文件拖进编曲区即可加入外部音频轨（按真实时长播放，可移动、裁短、调增益与偏移，随分轨一起导出）。</li>
+  <li><b>参考音频</b>：研究 → 实验检查器 → 输入 → 本地音频。可外放试听、点波形定位；识别速度、调式、和弦、主旋律、低音、打击与音色质感（谐波谱、频谱包络、起音、颤音、噪声度、空间），在深度制作台生成「参考 · 原声」与旋律 / 和声 / 低音 / 打击 / 氛围模拟分轨（加法重合成），A / B 对照并评估相似度；同时按「参考强度」把调式、速度与音色倾向更新到视觉推导层，可一键撤销。</li>
+  <li><b>研究报告</b>：实验检查器 → 报告。七个维度的设计指数（公式公开）与体验评分分开呈现，附评价、建议、声音基因、跨感官相关、编曲、背景、参考音频与事件统计；可预览、打印为 PDF，或导出 HTML / JSON。</li>
+  <li><b>文件</b>：顶栏「文件 → 保存」生成 .soundlab 项目文件（含参数、编曲与音频、背景、参考音频、导入对象、版式与评价）；「打开」完整复原。快捷键 Ctrl+S / Ctrl+O。</li>
   <li><b>导出</b>：「分轨包」按真实播放录制循环区域 / 全曲，打包 24-bit WAV 分轨 + 总混音 + MIDI + 工程 JSON；「录制声音文件」支持 MP4 / M4A / WebM / WAV；「声画视频」导出 MP4 或 WebM。</li>
   <li><b>版式与面板</b>：顶部「版式」切换 设计 / 编曲 / 对照 / 舞台。拖动标题栏让面板浮动，靠近边缘自动磁吸并显示参考线；拖动停靠面板的内侧边缘伸缩，相邻面板与舞台一起重排；拖回原处出现虚影即可归位。主体总是居中于最大的空白区域。</li>
   <li><b>取景</b>：顶部切换全屏 / 手机 / 平板；拖动机身平移，双击复位。</li>
 </ol>
-<div class="shortcuts"><span><kbd>Space</kbd> 播放 / 暂停（制作台内 = 编曲走带）</span><span><kbd>A–K</kbd> 键盘弹奏</span><span><kbd>R</kbd> 录音</span><span><kbd>C</kbd> 循环</span><span><kbd>Ctrl Z</kbd> 撤销</span><span><kbd>B</kbd> 打拍</span><span><kbd>M</kbd> 静音</span><span><kbd>1–4</kbd> 捏 / 移 / 转 / 光</span><span><kbd>H</kbd> 切换模式</span><span><kbd>Esc</kbd> 关闭</span></div>
+<div class="shortcuts"><span><kbd>Space</kbd> 播放 / 暂停（制作台内 = 编曲走带）</span><span><kbd>Ctrl S</kbd> 保存项目</span><span><kbd>Ctrl O</kbd> 打开项目</span><span><kbd>A–K</kbd> 键盘弹奏</span><span><kbd>R</kbd> 录音</span><span><kbd>C</kbd> 循环</span><span><kbd>Ctrl Z</kbd> 撤销</span><span><kbd>B</kbd> 打拍</span><span><kbd>M</kbd> 静音</span><span><kbd>1–4</kbd> 捏 / 移 / 转 / 光</span><span><kbd>H</kbd> 切换模式</span><span><kbd>Esc</kbd> 关闭</span></div>
 <p class="note">输出滑块只控制数字增益，请从低音量开始；减少动态模式下保留静态画面与全部操作。</p></dialog>
+<dialog id="reportDialog" class="report-dialog glass" aria-labelledby="reportTitleBar"><div class="modal-head"><div><p class="eyebrow">RESEARCH REPORT · 可视化报告</p><h2 id="reportTitleBar">项目综合研究报告</h2></div><div class="report-actions"><button class="wide-button" id="reportPrint" type="button">打印 / 存为 PDF</button><button class="wide-button" id="reportSave" type="button">导出 HTML</button><button class="icon" id="reportClose" type="button" aria-label="关闭报告">×</button></div></div><iframe id="reportFrame" title="研究报告预览"></iframe></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><div class="no-script">声音实验室需要启用 JavaScript。</div></noscript>
 </body>

@@ -175,17 +175,24 @@ class Importer {
   get active() { return !!this.engine.imported?.active; }
   async load(file) {
     const name = file.name || '导入对象', ext = (name.split('.').pop() || '').toLowerCase();
-    let srcdoc, kind;
+    let srcdoc, kind, raw;
     if (this.objectUrl) { URL.revokeObjectURL(this.objectUrl); this.objectUrl = null; }
-    if (['html', 'htm'].includes(ext) || file.type === 'text/html') { srcdoc = runnerHtml(await readAs(file, 'readAsText')); kind = 'web'; }
-    else if (['js', 'mjs', 'txt'].includes(ext)) { srcdoc = runnerJs(await readAs(file, 'readAsText')); kind = 'algorithm'; }
-    else if (['glsl', 'frag', 'fs', 'shader'].includes(ext)) { srcdoc = runnerGlsl(await readAs(file, 'readAsText')); kind = 'shader'; }
-    else if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'avif'].includes(ext)) { srcdoc = runnerMedia(await readAs(file, 'readAsDataURL'), 'image'); kind = 'image'; }
-    else if (file.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) { srcdoc = runnerMedia(await readAs(file, 'readAsDataURL'), 'video'); kind = 'video'; }
+    if (['html', 'htm'].includes(ext) || file.type === 'text/html') { raw = await readAs(file, 'readAsText'); srcdoc = runnerHtml(raw); kind = 'web'; }
+    else if (['js', 'mjs', 'txt'].includes(ext)) { raw = await readAs(file, 'readAsText'); srcdoc = runnerJs(raw); kind = 'algorithm'; }
+    else if (['glsl', 'frag', 'fs', 'shader'].includes(ext)) { raw = await readAs(file, 'readAsText'); srcdoc = runnerGlsl(raw); kind = 'shader'; }
+    else if (file.type.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg', 'avif'].includes(ext)) { raw = await readAs(file, 'readAsDataURL'); srcdoc = runnerMedia(raw, 'image'); kind = 'image'; }
+    else if (file.type.startsWith('video/') || ['mp4', 'webm', 'mov', 'm4v'].includes(ext)) { raw = await readAs(file, 'readAsDataURL'); srcdoc = runnerMedia(raw, 'video'); kind = 'video'; }
     else throw new Error('不支持的文件类型：请导入 .html / .js / .glsl / 图像 / 视频');
-    this.mount(srcdoc, kind, name);
+    this.mount(srcdoc, kind, name); this.source = {kind, name, raw};
   }
-  loadCode(code, kind = 'algorithm', name = '粘贴的算法') { this.mount(kind === 'shader' ? runnerGlsl(code) : kind === 'web' ? runnerHtml(code) : runnerJs(code), kind, name); }
+  loadCode(code, kind = 'algorithm', name = '粘贴的算法') { this.mount(kind === 'shader' ? runnerGlsl(code) : kind === 'web' ? runnerHtml(code) : runnerJs(code), kind, name); this.source = {kind, name, raw: code}; }
+  /* 工程文件复原：按保存时的原始内容重新运行 */
+  loadSource(src) {
+    if (!src?.raw) return;
+    const build = {web: runnerHtml, algorithm: runnerJs, shader: runnerGlsl, image: r => runnerMedia(r, 'image'), video: r => runnerMedia(r, 'video')}[src.kind];
+    if (!build) return;
+    this.mount(build(src.raw), src.kind, src.name || '导入对象'); this.source = {kind: src.kind, name: src.name, raw: src.raw};
+  }
   mount(srcdoc, kind, name) {
     this.frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
     this.frame.srcdoc = srcdoc; this.prevLum = null; this.mirror = null;
@@ -196,7 +203,7 @@ class Importer {
   unload() {
     this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.stage.hidden = true;
     if (this.engine.imported) this.engine.imported.active = false;
-    document.body.dataset.object = 'pet'; this.meta = null; this.mirror = null; this.onStatus?.('off');
+    document.body.dataset.object = 'pet'; this.meta = null; this.mirror = null; this.source = null; this.onStatus?.('off');
   }
   setMirror(on) { try { this.frame.contentWindow?.postMessage({__soundlab: 'mirror', on}, '*'); } catch {} if (!on) this.mirror = null; }
   message(e) {

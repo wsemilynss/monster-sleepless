@@ -226,6 +226,8 @@ class OrganismRenderer {
   drawFallback(c, r, time, render, pal, w, h) {
     const ctx = this.ctx;
     const bg = ctx.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, pal.bgTop); bg.addColorStop(1, pal.bgBot); ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+    const bd = window.SoundLab?.backdrop?.active ? window.SoundLab.backdrop.el : null, bw = bd?.videoWidth || bd?.naturalWidth, bh = bd?.videoHeight || bd?.naturalHeight;
+    if (bd && bw && bh) { const k = Math.max(w / bw, h / bh); try { ctx.drawImage(bd, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k); } catch {} }
     ctx.fillStyle = radial(ctx, c.x - r * .3, c.y - r * .35, r * .05, r * 1.2, [[0, pal.light], [.5, pal.identity], [1, pal.deep]]);
     ctx.beginPath(); const N = 90;
     for (let i = 0; i <= N; i++) { const a = i / N * TAU, rr = r * (1 + .03 * Math.sin(a * 3 + time * .4) + render.visual.jelly * .05 * Math.sin(a * 2 - time * 6)); const x = c.x + Math.cos(a) * rr, y = c.y + Math.sin(a) * rr * (1 + render.visual.compression * .3); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }

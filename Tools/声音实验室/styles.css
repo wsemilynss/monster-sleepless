@@ -1006,3 +1006,110 @@ body[data-stems="on"] .studio-deck { box-shadow: 0 0 0 2px rgba(201, 80, 95, .45
 .th-derive p { margin: 6px 0 0; color: var(--ink-2); }
 @media (max-width: 900px) { .th-two { grid-template-columns: 1fr; } .banyan { grid-template-columns: repeat(4, 1fr); } .banyan p { grid-column: 1 / -1; margin: 4px 0 0; } .theory-live { display: none; } }
 @media (max-width: 760px) { .concept-sheet.theory .sheet-body.theory-body { left: 6px; right: 6px; top: 6px; bottom: 6px; } .theory-head { padding: 14px 16px 10px; } .theory-content { padding: 12px 14px 30px; } }
+
+/* ============================================================
+   3.1 · 文件 / 背景 / 材质光学 / 参考音频 / 研究报告 / 外部音频轨
+   ============================================================ */
+.file-pop { width: 320px; }
+.file-pop .eyebrow { padding: 6px 11px 0; margin: 0; }
+.menu-pop .project-name { cursor: text; gap: 4px; }
+.menu-pop .project-name:hover { background: none; }
+.project-name input, .text-input { width: 100%; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .9); font-size: 12.5px; }
+.project-name input:focus, .text-input:focus { outline: none; border-color: var(--identity); box-shadow: 0 0 0 3px color-mix(in oklab, var(--identity) 22%, transparent); }
+.file-pop .note { margin: 2px 11px 6px; font-size: 10px; }
+
+/* 材质：实际光学读数与微调 */
+.optics { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 10px; padding: 9px 10px; border-radius: 12px; background: rgba(255, 255, 255, .55); border: 1px solid var(--line); }
+.optic { display: grid; grid-template-columns: 34px 1fr 36px; align-items: center; gap: 6px; font-size: 10px; color: var(--ink-2); }
+.optic i { height: 4px; border-radius: 4px; background: linear-gradient(90deg, color-mix(in oklab, var(--identity) 70%, #8fb7c9) var(--v), rgba(35, 32, 50, .08) var(--v)); }
+.optic b { font: 9.5px var(--mono); text-align: right; white-space: nowrap; }
+.optic-voice { grid-column: 1 / -1; margin: 4px 0 0; font-size: 10px; color: var(--ink-3); }
+.mat-tune { margin-top: 8px; }
+.mat-tune summary { cursor: pointer; font-size: 11.5px; color: var(--ink-2); list-style: none; padding: 4px 0; }
+.mat-tune summary::-webkit-details-marker { display: none; }
+.mat-tune summary::before { content: "▸"; display: inline-block; margin-right: 6px; transition: transform .2s; }
+.mat-tune[open] summary::before { transform: rotate(90deg); }
+.mat-tune summary small { margin-left: 6px; font-size: 9.5px; }
+.sw-glass { background: radial-gradient(circle at 30% 24%, #fff 0 7%, transparent 9%), radial-gradient(circle at 50% 120%, rgba(255, 255, 255, .85), transparent 46%), radial-gradient(circle at 50% 50%, rgba(236, 244, 252, .35) 0 52%, rgba(120, 140, 170, .55) 70%, rgba(40, 52, 72, .5) 86%, rgba(255, 255, 255, .95) 96%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .95), inset 0 -3px 6px rgba(80, 110, 150, .25), 0 6px 12px -6px rgba(40, 30, 60, .3); }
+
+/* 背景 */
+.bg-card { margin-top: 2px; padding: 11px 12px; border-radius: 16px; background: rgba(255, 255, 255, .7); border: 1px solid var(--line); }
+.bg-head { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; align-items: center; }
+.bg-head b { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-head small { font-size: 10px; }
+.bg-thumb { width: 44px; height: 32px; border-radius: 8px; background: #ddd center / cover no-repeat; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.bg-thumb[data-kind="video"] { background: linear-gradient(135deg, #3d3a4c, #6b6680); position: relative; }
+.bg-thumb[data-kind="video"]::after { content: "▶"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 11px; }
+.bg-palette { display: flex; height: 14px; margin: 10px 0 4px; border-radius: 6px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .05); }
+.bg-palette i { min-width: 6px; }
+.bg-chords { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 10px 0 2px; }
+.bg-chords .bg-mode { width: 100%; font-size: 10px; color: var(--ink-3); }
+.bg-chords b { display: grid; justify-items: center; min-width: 44px; padding: 4px 8px; border-radius: 10px; font: 600 12px var(--mono); background: color-mix(in oklab, var(--cc) 30%, #fff); border: 1px solid color-mix(in oklab, var(--cc) 60%, #fff); transition: .25s var(--spring); }
+.bg-chords b small { font: 600 8.5px var(--mono); color: var(--ink-2); }
+.bg-chords b[data-on="true"] { transform: translateY(-2px) scale(1.06); box-shadow: 0 6px 14px -8px rgba(35, 32, 50, .55); border-color: var(--ink); }
+.bg-chords em { font-style: normal; color: var(--ink-3); font-size: 10px; }
+#bgRanges .range-row { grid-template-areas: "label out" "range range"; }
+
+/* 参考音频 */
+.ref-card { margin-top: 10px; padding: 11px 12px; border-radius: 16px; background: rgba(255, 255, 255, .72); border: 1px solid var(--line); display: grid; gap: 8px; }
+.ref-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.ref-head b { display: block; font-size: 12.5px; word-break: break-all; }
+.ref-head small { font-size: 10px; }
+.ref-player { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center; }
+.ref-play { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 11px; display: grid; place-items: center; transition: .2s var(--spring); }
+.ref-play:hover { transform: scale(1.06); }
+#refWave { width: 100%; height: 40px; border-radius: 8px; background: rgba(35, 32, 50, .04); cursor: pointer; }
+#refTime { font: 10px var(--mono); color: var(--ink-2); white-space: nowrap; }
+.ref-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.ref-row .check { margin-top: 0; }
+.ref-progress { position: relative; height: 22px; border-radius: 11px; background: rgba(35, 32, 50, .06); overflow: hidden; }
+.ref-progress i { position: absolute; inset: 0 auto 0 0; width: var(--p, 0%); background: linear-gradient(90deg, color-mix(in oklab, var(--identity) 60%, #fff), var(--identity)); transition: width .2s; }
+.ref-progress span { position: relative; display: block; text-align: center; font-size: 10.5px; line-height: 22px; }
+.ref-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.ref-kpis span { display: grid; padding: 6px 8px; border-radius: 10px; background: rgba(35, 32, 50, .04); }
+.ref-kpis small { font-size: 9.5px; }
+.ref-kpis b { font: 600 13px var(--mono); }
+.ref-kpis em { font-style: normal; font-size: 9px; color: var(--ink-3); }
+.ref-cap { margin: 6px 0 2px; font-size: 10.5px; font-weight: 650; color: var(--ink-2); }
+.ref-chords { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.ref-chords b { padding: 2px 7px; border-radius: 8px; background: color-mix(in oklab, var(--identity) 14%, #fff); font: 600 11px var(--mono); }
+.ref-chords em { font-style: normal; font-size: 9px; color: var(--ink-3); }
+.ref-harm { display: flex; align-items: flex-end; gap: 2px; height: 36px; padding: 0 2px; border-bottom: 1px solid var(--line); }
+.ref-harm i { flex: 1; height: var(--h); min-height: 2px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, var(--identity), color-mix(in oklab, var(--identity) 40%, #fff)); }
+.ref-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ref-tags span { padding: 2px 7px; border-radius: 8px; background: rgba(35, 32, 50, .045); font-size: 9.5px; color: var(--ink-2); }
+.ref-tags b { font: 600 9.5px var(--mono); color: var(--ink); }
+#refResult .recog-row { grid-template-columns: 58px 1fr 38px; }
+
+/* 研究报告 */
+.report-dims { display: grid; gap: 5px; margin: 10px 0 4px; }
+.rd { display: grid; grid-template-columns: 92px 1fr 30px 40px; gap: 7px; align-items: center; font-size: 10.5px; color: var(--ink-2); }
+.rd i { height: 5px; border-radius: 5px; background: linear-gradient(90deg, var(--identity) var(--v), rgba(35, 32, 50, .08) var(--v)); }
+.rd b { font: 10px var(--mono); text-align: right; }
+.rd em { font-style: normal; font-size: 9.5px; text-align: center; border-radius: 99px; padding: 1px 0; }
+.rd em[data-g="hi"] { background: #dff2ea; color: #2f6f57; } .rd em[data-g="mid"] { background: #f3ecdc; color: #7a5f22; } .rd em[data-g="lo"] { background: #f6e1e1; color: #8a3a3a; }
+.report-dialog { width: min(1080px, calc(100vw - 32px)); height: calc(100vh - 40px); max-height: none; border-radius: 26px; padding: 18px 20px 20px; color: var(--ink); background: var(--glass-strong); display: none; flex-direction: column; gap: 12px; }
+.report-dialog[open] { display: flex; }
+.report-dialog::backdrop { background: rgba(35, 32, 50, .32); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.report-dialog .modal-head { align-items: center; }
+.report-dialog .modal-head h2 { font-size: 20px; }
+.report-actions { display: flex; gap: 7px; align-items: center; }
+.report-actions .wide-button { flex: none; }
+#reportFrame { flex: 1; width: 100%; border: 0; border-radius: 18px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* 分轨编曲：外部音频轨 / 参考模拟 / 背景层 */
+.arr-main { position: relative; }
+.arr-drop { position: absolute; inset: 8px; z-index: 30; display: grid; place-content: center; gap: 4px; text-align: center; border-radius: 18px; border: 2px dashed var(--identity); background: color-mix(in oklab, var(--identity) 10%, rgba(255, 255, 255, .88)); pointer-events: none; }
+.arr-drop b { font-size: 15px; } .arr-drop small { font-size: 11px; }
+.arr-corner { gap: 4px; } .arr-corner span { flex: 1; }
+.arr-section .arr-head .mini-btn { flex-shrink: 0; }
+.rg-audio { --rc: var(--c, #6fa3b8); }
+.rg-wave { position: absolute; left: 0; top: 14px; width: 100%; height: calc(100% - 16px); pointer-events: none; }
+.rg-wave path { fill: color-mix(in oklab, var(--rc) 75%, #1d1a28); opacity: .75; }
+.arr-audio .th-color { background: repeating-linear-gradient(90deg, var(--c) 0 2px, color-mix(in oklab, var(--c) 40%, #fff) 2px 4px); }
+.arr-ref .arr-head::after { content: "参考"; position: absolute; right: 4px; top: 3px; font: 600 7.5px var(--mono); letter-spacing: .08em; padding: 0 4px; border-radius: 4px; background: color-mix(in oklab, #7fa7c9 30%, #fff); color: #3d5a72; }
+.arr-bg .th-color { background: linear-gradient(180deg, #e8c39a, #9fc0d8); }
+.arr-bg .lane-curve path { fill: color-mix(in oklab, #d8b48c 40%, transparent); stroke: #b8946c; }
+.arr-bg .arr-head { background: linear-gradient(90deg, rgba(250, 244, 236, .98), rgba(250, 249, 252, .97)); }
+.sc-audio .sc-inst > i { background: repeating-linear-gradient(90deg, var(--c) 0 3px, color-mix(in oklab, var(--c) 45%, #fff) 3px 6px); }
+#scWave { min-height: 80px; }

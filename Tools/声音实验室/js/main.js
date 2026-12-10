@@ -48,6 +48,7 @@ function fmt(format, v) {
     case 'rate': return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${RHYTHM_SOURCES[config.rhythm].unit}`;
     case 'seconds': return `${Math.round(v)} s`;
     case 'room': return v < .33 ? '小房间' : v < .66 ? '中厅' : '大空间';
+    case 'signed': return Math.abs(v) < .005 ? '材质原值' : `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
     default: return String(v);
   }
 }
@@ -73,7 +74,8 @@ function build() {
   $('#shapeGrid').innerHTML = Object.entries(SHAPES).map(([id, s]) => `<button type="button" data-shape="${id}" data-config aria-pressed="false" title="${s.name} · ${s.en}"><svg viewBox="0 0 24 24">${SHAPE_ICONS[id]}</svg><span>${s.name}</span></button>`).join('');
   $('#formRanges').innerHTML = row('form.morph', '形态进化', 0, 1, .01, 'morph', '按钮 → 立体 → 软枕 → 捏捏乐') + row('form.size', '尺寸', .55, 1.45, .01, 'x', '越大越低沉');
   $('#materialGrid').innerHTML = Object.entries(MATERIALS).map(([id, m]) => `<button type="button" data-material="${id}" data-config aria-pressed="false" title="${m.note}"><i class="swatch sw-${id}"></i><b>${m.name}</b><small>${VOICE_MODELS[PHYS[id].model].name}</small></button>`).join('');
-  $('#colorRanges').innerHTML = row('hue', '色相 · H', 0, 360, 1, 'degree') + row('lightness', '明度 · L', .35, .95, .01, 'r2', '→ 音高 / 通透') + row('chroma', '彩度 · C', 0, .3, .005, 'r3', '→ 和声丰富度');
+  $('#materialTune').innerHTML = row('matTune.roughness', '粗糙', -1, 1, .01, 'signed', '光滑镜面 ↔ 磨砂 → 颗粒 / 闷') + row('matTune.ior', '折射率', -1, 1, .01, 'signed', '弱 ↔ 强透镜 → 音高弯曲') + row('matTune.dispersion', '色散', -1, 1, .01, 'signed', '→ 声像色散 / 宽度') + row('matTune.absorb', '吸光 · 厚度着色', -1, 1, .01, 'signed', '→ 饱满 / 温润');
+  $('#colorRanges').innerHTML = row('hue', '色相 · H', 0, 360, 1, 'degree') + row('lightness', '明度 · L', .35, .95, .01, 'r2', '→ 音高 / 通透') + row('chroma', '彩度 · C', 0, .3, .005, 'r3', '→ 和声丰富度') + row('transparency', '透明度 · α', 0, 1, .01, 'percent', '→ 透射 / 玻璃分音 / 更轻更亮的默认音色');
   $('#palettePresets').innerHTML = PALETTE_PRESETS.map((p, i) => `<button type="button" data-palette="${i}" data-config title="${p.name}" aria-label="色盘 ${p.name}"><i style="background:linear-gradient(135deg, ${p.stops.join(', ')})"></i><span>${p.name}</span></button>`).join('');
   $('#lightRanges').innerHTML = row('light.azimuth', '方位', -180, 180, 1, 'degree') + row('light.elevation', '高度', -10, 90, 1, 'degree') + row('light.intensity', '光强', 0, 1.6, .01, 'r2', '→ 光泽分音') + row('light.warmth', '色温', -1, 1, .01, 'warmth', '→ 温润');
   $('#spaceRanges').innerHTML = row('form.depth', '纵深距离', -.6, 1, .01, 'depth', '→ 空气吸收 / 混响') + row('space.roomSize', '空间尺度', .1, 1, .01, 'room', '→ 混响尺寸') + row('form.rotX', '俯仰 X', -80, 80, 1, 'degree') + row('form.rotY', '转动 Y', -180, 180, 1, 'degree', '→ 立体宽度') + row('form.rotZ', '倾斜 Z', -180, 180, 1, 'degree');
@@ -132,9 +134,10 @@ function syncUI() {
   $('#rhythmHint').textContent = `${src.name} · ${src.hint}${src.dynamic ? '。轻触主体会推动附近个体的相位。' : '。声音事件落在波形的起音点上。'}`;
   syncMode();
   $('#materialNote').textContent = MATERIALS[config.material].note;
+  renderOptics();
   $('#sceneNote').textContent = SCENES[config.scene].note;
   $('#filePicker').hidden = config.source !== 'file';
-  $('#sourceNote').textContent = {synth: '以视觉推导的声音模型实时合成，无需设备权限。', mic: '仅本地提取 RMS、频谱与音高置信度，驱动分析—重合成；原始声音不回放、不保存。', file: '本地文件仅用于特征分析与重合成，原声不外放、不上传。'}[config.source];
+  $('#sourceNote').textContent = {synth: '以视觉推导的声音模型实时合成，无需设备权限。', mic: '仅本地提取 RMS、频谱与音高置信度，驱动分析—重合成；原始声音不回放、不保存。', file: '本地音频在浏览器内试听与识别：可外放监听、分轨模拟到深度制作台，并把调式 / 速度 / 音色倾向更新到视觉推导层；不上传。'}[config.source];
   $('#importMaterial').value = config.material;
   syncOutputs(); syncSound(); updatePalette(); production.sync();
 }
@@ -153,6 +156,12 @@ function syncSound() {
   $('#soundBtn').setAttribute('aria-pressed', String(active)); $('#soundBtn span').textContent = active ? '声音 ON' : '声音 OFF';
   $('#startBtn span').textContent = active ? '声音已开启' : '开始聆听';
   $('#transportState').textContent = !playing ? 'PAUSED' : config.condition === 'visual' ? 'VISUAL ONLY' : active ? 'AUDIO + VISUAL' : 'VISUAL RUNNING';
+}
+/* 材质光学读数：基础材质 + 微调 + 色彩透明度之后、真正送进着色器与声音推导的数值 */
+function renderOptics() {
+  const p = SL.Vision.physOf(config), snd = engine.renderers().sound;
+  const rows = [['透射', p.transmission], ['粗糙', p.roughness], ['折射率', p.ior, `n ${(1.02 + .9 * p.ior).toFixed(2)}`], ['色散', p.dispersion], ['散射', p.scatter], ['吸光', p.absorb], ['清漆', p.clearcoat]];
+  $('#materialOptics').innerHTML = rows.map(([n, v, s]) => `<div class="optic"><span>${n}</span><i style="--v:${Math.round(clamp(v) * 100)}%"></i><b>${s || v.toFixed(2)}</b></div>`).join('') + `<p class="optic-voice">→ 默认音色「${escapeHtml(snd.modelName)}」${config.transparency > .03 ? ` · 透明度 ${Math.round(config.transparency * 100)}% 已并入` : ''}</p>`;
 }
 /* 色系：舞台、主体与（可选）界面同时使用同一套颜色 */
 function updatePalette() {
@@ -524,6 +533,7 @@ document.addEventListener('input', e => {
     if (path === 'bpm') { transport.retune(); syncUI(); }
     if (path === 'volume') audio.setVolume();
     if (['hue', 'lightness', 'chroma'].includes(path)) updatePalette();
+    if (path === 'transparency' || path.startsWith('matTune.')) { engine.invalidate(); renderOptics(); syncMode(); }
     if (path.startsWith('form.') && path !== 'form.size') press('[data-morph]', b => Math.abs(Number(b.dataset.morph) - config.form.morph) < .06);
     changed();
   } else if (el.matches('input[data-dna]')) {
@@ -575,8 +585,8 @@ $('#resetTransform').addEventListener('click', () => { Object.assign(config.form
 $('#clearMemory').addEventListener('click', () => { engine.memories = []; store.log('state', 'memory_cleared', engine.time, {origin: 'researcher', payload: {tombstone: true}}); toast('当前痕迹已清除。'); });
 $('#recordBtn').addEventListener('click', toggleRecording);
 $('#saveResponse').addEventListener('click', () => { store.saveResponse(ratings, $('#responseNote').value); $('#responseStatus').textContent = `已保存 ${store.responses.length} 条本机评价`; toast('评价已保存，并关联条件、种子与配置哈希。'); });
-$('#audioFile').addEventListener('change', async e => { const file = e.target.files[0]; if (!file) return; try { await audio.startFile(file); config.source = 'file'; $('#fileName').textContent = file.name; store.log('state', 'file_analysis_started', engine.time, {origin: 'researcher', payload: {mime: file.type, bytes: file.size, fileNameRecorded: false}}); syncUI(); } catch { config.source = 'synth'; syncUI(); toast('音频无法解码，请尝试 MP3、WAV 或 M4A'); } });
 $('#deckOpen').addEventListener('click', () => { document.body.dataset.deck = 'open'; if (view !== 'studio') setView('studio'); });
+$('#matTuneReset')?.addEventListener('click', () => { for (const k of Object.keys(config.matTune)) config.matTune[k] = 0; changed(); syncUI(); toast('材质微调已回到材质原值'); });
 $('#deckClose').addEventListener('click', () => { document.body.dataset.deck = 'closed'; });
 $('#layoutReset').addEventListener('click', () => { SL.Layout.resetAll(); toast('面板已全部归位'); });
 $('#conceptBtn').addEventListener('click', () => { $('#conceptSheet').dataset.open = 'true'; $('#conceptSheet').setAttribute('aria-hidden', 'false'); });
@@ -663,11 +673,12 @@ function frame(now) {
   if (now - lastUi > 100) { lastUi = now; updateLive(); if (document.body.dataset.deck === 'open') production.update(latestFeatures); }
   if (now - lastNum > 250) { lastNum = now; SL.Layout.syncNumbers(); }
   recorder.update(now);
+  window.SoundLab.backdrop?.frame(now); window.SoundLab.reference?.frame(now);
   requestAnimationFrame(frame);
 }
 setInterval(() => transport.tick(), 25);
 SL.Layout.init({onChange: refreshFree, toast});
 setScene(config.scene, true); setView(view); setTool('squeeze'); setMotion(motion); syncUI(); setPlaying(true);
 requestAnimationFrame(frame);
-window.SoundLab = {config, engine, audio, store, transport, organism, pet, production, recorder, importer, compare, resetExperiment, touchAt, setScene, setView, setTool, playNote, playChord, enableSound, toast};
+window.SoundLab = {config, engine, audio, store, transport, organism, pet, production, recorder, importer, compare, resetExperiment, touchAt, setScene, setView, setTool, setPlaying, playNote, playChord, enableSound, toast, syncUI, changed, download, exportPng, ratings, get view() { return view; }, get motion() { return motion; }, setMotion};
 })();

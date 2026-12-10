@@ -133,7 +133,8 @@ const DEFAULT_CONFIG = {
   schemaVersion: '2.0.0', engineVersion: '2.0.0', scene: 'breath', condition: 'shared', source: 'synth',
   musicMode: 'tonal', chord: 'sus2', material: 'jelly', rootMidi: 60, brightness: .5, noise: .12, reverb: .26, distance: .2,
   volume: .42, rhythm: 'breath', bpm: 16, rhythmVariant: {breath: 0, pulse: 4}, rhythmCoupling: .5, rhythmSpread: .5, response: 'next', soaMs: 0, noiseModel: 'ou', noiseLevel: .22,
-  memoryMode: 'transform', traceDecay: 24, hue: 318, lightness: .74, chroma: .11, linkStrength: 1, intensity: 'natural', seed: 20261208,
+  memoryMode: 'transform', traceDecay: 24, hue: 318, lightness: .74, chroma: .11, transparency: 0, linkStrength: 1, intensity: 'natural', seed: 20261208,
+  matTune: {roughness: 0, ior: 0, dispersion: 0, absorb: 0},
   form: {shape: 'squircle', morph: .78, size: 1, rotX: 0, rotY: 0, rotZ: 0, depth: 0},
   light: {azimuth: -38, elevation: 52, intensity: 1, warmth: .15},
   anchor: {x: 0, y: 0},
@@ -167,7 +168,7 @@ function sanitizeConfig(input = {}) {
   const allowed = {scene: Object.keys(SCENES), condition: Object.keys(CONDITIONS), source: ['synth', 'mic', 'file'], musicMode: ['tonal', 'atonal', 'eastern'], material: Object.keys(MATERIALS), rhythm: rhythmIds, response: ['next', 'immediate'], noiseModel: ['fixed', 'white', 'ou'], memoryMode: ['transform', 'repeat', 'none', 'random'], intensity: ['quiet', 'natural', 'vivid', 'static'], voice: ['auto', ...Object.keys(SL.VOICE_PRESETS || {pop: 1, glass: 1, tink: 1, bottle: 1, purr: 1, bubble: 1, marimba: 1, jelly: 1, halo: 1})]};
   for (const [key, values] of Object.entries(allowed)) pick(key, values);
   if (CHORDS[input.chord]) out.chord = input.chord;
-  const ranges = {rootMidi: [36, 76], brightness: [0, 1], noise: [0, 1], reverb: [0, .85], distance: [0, 1], volume: [0, .8], bpm: [2, 180], soaMs: [-600, 600], noiseLevel: [0, 1], traceDecay: [4, 60], hue: [0, 360], lightness: [.35, .95], chroma: [0, .3], linkStrength: [0, 1], seed: [1, 2147483646], rhythmCoupling: [0, 1], rhythmSpread: [0, 1]};
+  const ranges = {rootMidi: [36, 76], brightness: [0, 1], noise: [0, 1], reverb: [0, .85], distance: [0, 1], volume: [0, .8], bpm: [2, 180], soaMs: [-600, 600], noiseLevel: [0, 1], traceDecay: [4, 60], hue: [0, 360], lightness: [.35, .95], chroma: [0, .3], transparency: [0, 1], linkStrength: [0, 1], seed: [1, 2147483646], rhythmCoupling: [0, 1], rhythmSpread: [0, 1]};
   for (const [key, [min, max]] of Object.entries(ranges)) if (Number.isFinite(Number(input[key]))) out[key] = clamp(Number(input[key]), min, max);
   out.rootMidi = Math.round(out.rootMidi); out.seed = Math.round(out.seed);
   out.rhythmVariant = {...c.rhythmVariant};
@@ -178,6 +179,8 @@ function sanitizeConfig(input = {}) {
   out.light = {...c.light};
   for (const [key, [min, max]] of Object.entries({azimuth: [-180, 180], elevation: [-10, 90], intensity: [0, 1.6], warmth: [-1, 1]})) if (Number.isFinite(Number(input.light?.[key]))) out.light[key] = clamp(Number(input.light[key]), min, max);
   out.anchor = {x: clamp(Number(input.anchor?.x) || 0, -1, 1), y: clamp(Number(input.anchor?.y) || 0, -1, 1)};
+  out.matTune = {...c.matTune};
+  for (const key of Object.keys(c.matTune)) if (Number.isFinite(Number(input.matTune?.[key]))) out.matTune[key] = clamp(Number(input.matTune[key]), -1, 1);
   out.design = {...c.design};
   for (const key of DESIGN_KEYS) if (Number.isFinite(Number(input.design?.[key]))) out.design[key] = clamp(Number(input.design[key]), -1, 1);
   out.palette = sanitizePalette(input.palette);
