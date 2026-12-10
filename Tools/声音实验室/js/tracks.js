@@ -123,7 +123,7 @@ class Arranger {
     </div>`;
     this.roll = new SL.PianoRoll($('#edRoll'), {
       getRegion: () => this.region(), getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
-      beforeEdit: () => this.snapshot(),
+      beforeEdit: () => this.snapshot(), cancelEdit: () => this.undo.pop(),
       onEdit: commit => { if (commit) this.save(); this.renderRegion(this.selRegion); }, scaleInfo: () => this.scale(), locate: b => this.locate(b)
     });
   }

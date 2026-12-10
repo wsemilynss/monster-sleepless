@@ -79,6 +79,7 @@ class PianoRoll {
   move(e) {
     const d = this.drag; if (!d) { const h = this.hit(e); this.canvas.style.cursor = h?.note ? (h.edge ? 'ew-resize' : 'grab') : h?.key != null ? 'pointer' : h?.vel ? 'ns-resize' : 'crosshair'; return; }
     const p = this.local(e), r = this.region;
+    d.changed = true;
     if (d.kind === 'key') { const m = this.mOf(p.y); if (m !== d.last) { d.last = m; this.host.audition(m, .7); } return; }
     if (d.kind === 'vel') { this.velAt(p); return; }
     const db = (p.x - d.x) / this.ppb, dm = Math.round((d.y - p.y) / this.rowH);
@@ -93,7 +94,7 @@ class PianoRoll {
     }
     this.draw();
   }
-  up(e) { if (!this.drag) return; const was = this.drag; this.drag = null; if (was.kind !== 'key') this.host.onEdit(true); }
+  up(e) { if (!this.drag) return; const was = this.drag; this.drag = null; if (was.kind === 'key') return; if (!was.changed && !was.fresh && (was.kind === 'move' || was.kind === 'len') && !e.altKey) { this.host.cancelEdit?.(); return; } this.host.onEdit(true); }
   velAt(p) {
     const r = this.region, b = this.bOf(p.x), v = clamp(1 - (p.y - (this.canvas.clientHeight - VELH) - 4) / (VELH - 8), .05, 1);
     let best = null, bd = 1e9; for (const n of r.notes) { const dd = Math.abs(n.t - b); if (dd < bd && dd < .5) { bd = dd; best = n; } }
