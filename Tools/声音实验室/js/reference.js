@@ -404,7 +404,7 @@ class Reference {
       <div class="ref-tags"><span>亮度 <b>${Math.round(T.centroid)} Hz</b></span><span>起音 <b>${Math.round(T.attack * 1000)} ms</b></span><span>衰减 <b>${T.decay.toFixed(2)} s</b></span><span>噪声度 <b>${T.flatness.toFixed(2)}</b></span><span>空间 <b>${T.reverb.toFixed(2)}</b></span><span>宽度 <b>${r.width.toFixed(2)}</b></span><span>动态 <b>${T.dynamics.toFixed(1)} dB</b></span></div>`;
     const s = this.similarity;
     $('#refSimilarity').innerHTML = s ? [['和声', s.harmony], ['旋律音级', s.melody], ['音色包络', s.timbre, s.before ? `${Math.round(s.before.timbre * 100)}→${Math.round(s.timbre * 100)}%` : null], ['节奏密度', s.rhythm], ['亮度', s.brightness]].map(([n, v, t]) => `<div class="recog-row"><span>${n}</span><i style="--v:${Math.round(v * 100)}%"></i><b>${t || `${Math.round(v * 100)}%`}</b></div>`).join('')
-      + (s.eq ? `<div class="ref-eq" title="频谱匹配 EQ：按参考与模拟的长时频谱包络差自动求出，已加在每条模拟轨上">${s.eq.map(([f, g]) => `<i style="--g:${g}"><b></b><small>${f >= 1000 ? `${f / 1000}k` : f}</small></i>`).join('')}</div>` : '')
+      + (s.eq ? `<div class="ref-eq" title="频谱匹配 EQ：按参考与模拟的长时频谱包络差自动求出，已加在每条模拟轨上">${s.eq.map(([f, g]) => `<i><b style="top:${(g >= 0 ? 50 - g * 3 : 50).toFixed(1)}%;height:${(Math.abs(g) * 3 + 2).toFixed(1)}%" title="${f} Hz ${g >= 0 ? '+' : ''}${g} dB"></b><small>${f >= 1000 ? `${f / 1000}k` : f}</small></i>`).join('')}</div>` : '')
       + `<p class="note">模拟分轨前 ${Math.round(s.seconds)} 秒离线渲染后与原声逐项比较${s.eq ? '；音色已用 9 段频谱匹配 EQ 校正' : ''}。分项独立，不合成总分。</p>` : '<p class="note">识别后自动评估模拟与原声的接近程度。</p>';
     this.renderApplied();
     if (r.truncated) $('#refMeta').textContent += ` · 只分析前 ${MAX_SEC} 秒`;
