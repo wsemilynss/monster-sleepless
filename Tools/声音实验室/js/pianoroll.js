@@ -58,8 +58,9 @@ class PianoRoll {
     this.canvas.setPointerCapture(e.pointerId);
     if (h.key != null) { this.host.audition(h.key, .85); this.drag = {kind: 'key', last: h.key}; return; }
     if (h.ruler) { this.host.locate?.(r.start + clamp(h.b, 0, r.len)); return; }
-    if (h.vel) { this.drag = {kind: 'vel'}; this.velAt(this.local(e)); return; }
+    if (h.vel) { this.host.beforeEdit?.(); this.drag = {kind: 'vel'}; this.velAt(this.local(e)); return; }
     const p = this.local(e);
+    this.host.beforeEdit?.();
     if (h.note) {
       if (e.shiftKey) { this.sel.has(h.note) ? this.sel.delete(h.note) : this.sel.add(h.note); }
       else if (!this.sel.has(h.note)) { this.sel = new Set([h.note]); }
@@ -100,7 +101,7 @@ class PianoRoll {
     for (const n of targets) n.v = v;
     this.draw();
   }
-  remove(list) { const r = this.region; if (!r) return; r.notes = r.notes.filter(n => !list.includes(n)); list.forEach(n => this.sel.delete(n)); this.draw(); this.host.onEdit(true); }
+  remove(list) { const r = this.region; if (!r) return; this.host.beforeEdit?.(); r.notes = r.notes.filter(n => !list.includes(n)); list.forEach(n => this.sel.delete(n)); this.draw(); this.host.onEdit(true); }
   wheel(e) {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) { const {x} = this.local(e), b = this.bOf(x); this.ppb = clamp(this.ppb * (e.deltaY > 0 ? .88 : 1.14), 14, 240); this.offset = Math.max(0, b - (x - KEYW) / this.ppb); }
@@ -115,15 +116,15 @@ class PianoRoll {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); e.stopPropagation(); this.sel = new Set(r.notes); this.draw(); return; }
     const dm = {ArrowUp: e.shiftKey ? 12 : 1, ArrowDown: e.shiftKey ? -12 : -1}[e.key], dt = {ArrowLeft: -this.grid, ArrowRight: this.grid}[e.key];
     if ((dm || dt) && sel.length) {
-      e.preventDefault(); e.stopPropagation();
+      e.preventDefault(); e.stopPropagation(); this.host.beforeEdit?.();
       for (const n of sel) { if (dm) n.m = clamp(n.m + dm, 12, 120); if (dt) n.t = clamp(n.t + dt, 0, r.len - .0625); }
       if (dm) this.host.audition(sel[0].m, sel[0].v);
       this.draw(); this.host.onEdit(true);
     }
   }
   /* 量化 / 移调（工具栏调用） */
-  quantize() { const r = this.region; if (!r) return; const list = this.sel.size ? [...this.sel] : r.notes; for (const n of list) { n.t = this.snap(n.t); n.d = Math.max(this.grid, this.snap(n.d)); } this.draw(); this.host.onEdit(true); }
-  transpose(st) { const r = this.region; if (!r || this.drum) return; const list = this.sel.size ? [...this.sel] : r.notes; for (const n of list) n.m = clamp(n.m + st, 12, 120); this.draw(); this.host.onEdit(true); }
+  quantize() { const r = this.region; if (!r) return; this.host.beforeEdit?.(); const list = this.sel.size ? [...this.sel] : r.notes; for (const n of list) { n.t = this.snap(n.t); n.d = Math.max(this.grid, this.snap(n.d)); } this.draw(); this.host.onEdit(true); }
+  transpose(st) { const r = this.region; if (!r || this.drum) return; this.host.beforeEdit?.(); const list = this.sel.size ? [...this.sel] : r.notes; for (const n of list) n.m = clamp(n.m + st, 12, 120); this.draw(); this.host.onEdit(true); }
   draw(pos = null) {
     const f = SL.UI.fit(this.canvas); if (!f) return; const {ctx, w, h} = f, r = this.region, tr = this.track;
     ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(0, 0, w, h);
