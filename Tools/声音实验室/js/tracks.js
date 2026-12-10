@@ -62,6 +62,7 @@ class Arranger {
     this.rec = null; this.selRegion = null; this.editorTab = 'smart'; this.fp = null; this.fpKey = ''; this.lastCurve = 0; this.lastMod = 0;
     this.build(); this.bind(); this.render(); this.renderLibrary(); this.renderEditor();
     if (this.fresh) setTimeout(() => this.derive(true), 400);
+    if (['arrange', 'compare'].includes(SL.Layout?.workspace) && document.body.dataset.view === 'studio') document.body.dataset.deck = 'open';
     requestAnimationFrame(t => this.tick(t));
   }
   /* ---------- 结构 ---------- */
