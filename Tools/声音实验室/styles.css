@@ -849,12 +849,18 @@ body[data-workspace="arrange"][data-deck="open"] .compare-panel:not(.is-floating
 body[data-module="arrange"] .studio-head .eyebrow { display: none; }
 .arr-editor { flex: 0 1 var(--ed-h, clamp(132px, 36%, 240px)); display: flex; flex-direction: column; border-top: 1px solid var(--line); min-height: 34px; background: rgba(255, 255, 255, .42); overflow: hidden; }
 .arr-main { min-height: 118px; }
-@media (max-width: 1500px) {
+.arrange-view { container-type: inline-size; container-name: arrange; }
+.arr-export, .arr-tools > * { flex-shrink: 0; }
+@container arrange (max-width: 1360px) {
   .arr-toolbar { gap: 6px; padding: 6px 10px; }
   .arr-toolbar .lg { display: none; }
   .arr-lcd { padding: 3px 10px; gap: 6px; } .arr-lcd b { font-size: 13.5px; min-width: 62px; } .arr-lcd small { display: none; } .lcd-tempo input { font-size: 13.5px; width: 38px; }
   .arr-tools { gap: 3px; } .arr-tools .chip-btn { padding: 4px 8px; font-size: 11px; } .arr-zoom input { width: 56px; }
   .tb-btn { width: 28px; height: 27px; }
+}
+@container arrange (max-width: 1000px) {
+  .arr-zoom, #arrUndo, #arrRedo, .lcd-sep, #arrTime { display: none; }
+  .arr-library { width: 168px; }
 }
 .ed-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .ed-tabs [role="tab"] { padding: 4px 11px; border-radius: 99px; font-size: 11.5px; color: var(--ink-2); }
