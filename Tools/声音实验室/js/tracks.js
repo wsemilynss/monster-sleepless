@@ -50,6 +50,7 @@ function sanitize(p) {
       params: audio ? {} : {...inst.p, ...(t.params || {})}, vol: clamp(Number(t.vol ?? .8), 0, 1.5), pan: clamp(Number(t.pan ?? 0), -1, 1), send: clamp(Number(t.send ?? .2), 0, 1),
       link: clamp(Number(t.link ?? .4), 0, 1), react: clamp(Number(t.react ?? .5), 0, 1), mute: !!t.mute, solo: !!t.solo, role: t.role || '', derived: !!t.derived, group: String(t.group || ''),
       profile: t.profile && typeof t.profile === 'object' ? t.profile : null,
+      eq: Array.isArray(t.eq) ? t.eq.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1])).slice(0, 12).map(([f, g]) => [clamp(+f, 20, 20000), clamp(+g, -18, 18)]) : null,
       regions: (t.regions || []).map(r => ({id: String(r.id || uid('r')), start: Math.max(0, Number(r.start) || 0), len: Math.max(.25, Number(r.len) || 4), name: String(r.name || '').slice(0, 40),
         notes: audio ? [] : (r.notes || []).filter(n => Number.isFinite(n.m)).map(n => ({t: Math.max(0, +n.t || 0), d: Math.max(.03, +n.d || .25), m: clamp(+n.m, 12, 120), v: clamp(+n.v || .8, .02, 1)})),
         ...(audio ? {clip: String(r.clip || ''), offset: Math.max(0, Number(r.offset) || 0), gain: clamp(Number(r.gain ?? 1), 0, 2)} : {})}))
@@ -369,7 +370,7 @@ class Arranger {
       if (!s.notes.length) continue;
       const inst = INS.BY_ID[s.inst]; if (!inst) continue;
       const t = {id: uid(), kind: 'inst', name: s.name, inst: s.inst, color: s.color || inst.color, params: {...inst.p, ...(s.params || {})}, vol: s.vol ?? .8, pan: s.pan ?? 0, send: s.send ?? .2, link: 0, react: s.react ?? .3,
-        mute: sim.ab === 'orig', solo: false, role: s.role, derived: false, group: 'ref', profile: s.profile || null,
+        mute: sim.ab === 'orig', solo: false, role: s.role, derived: false, group: 'ref', profile: s.profile || null, eq: sim.eq || null,
         regions: [{id: uid('r'), start: 0, len: beats, name: s.role, notes: s.notes.filter(n => n.t < beats)}]};
       this.p.tracks.push(t);
     }
@@ -427,7 +428,16 @@ class Arranger {
     for (const l of this.layers()) this.audio.setStrip(l.id, lvl(this.engineOf(l.id)));
     for (const t of this.p.tracks) { const s = this.audio.strips[t.id]; if (!s) continue; this.audio.setStrip(t.id, lvl(t)); s.pan.pan.setTargetAtTime(t.pan, this.audio.ctx.currentTime, .03); s.send.gain.setTargetAtTime(t.send * .6, this.audio.ctx.currentTime, .05); }
   }
-  ensureStrips() { if (!this.audio.ctx) return; for (const t of this.p.tracks) this.audio.trackStrip(t.id); }
+  ensureStrips() { if (!this.audio.ctx) return; for (const t of this.p.tracks) { this.audio.trackStrip(t.id); this.syncEq(t); } }
+  /* 轨道 EQ（参考模拟的「频谱包络匹配」）：输入 → 搁架 / 峰值滤波链 → 声像 */
+  syncEq(t) {
+    const s = this.audio.strips[t.id]; if (!s?.input) return;
+    const key = JSON.stringify(t.eq || null); if (s.eqKey === key) return; s.eqKey = key;
+    try { s.input.disconnect(); } catch {} for (const f of s.eqNodes || []) { try { f.disconnect(); } catch {} }
+    s.eqNodes = (t.eq || []).map(([f, g], i, a) => { const b = this.audio.ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === a.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = g; return b; });
+    let node = s.input; for (const b of s.eqNodes) { node.connect(b); node = b; } node.connect(s.pan);
+  }
+  setGroupEq(group, eq) { for (const t of this.p.tracks) if (t.group === group && !isAudio(t)) t.eq = eq ? eq.map(x => [...x]) : null; this.ensureStrips(); this.save(); }
 
   /* ---------- 编曲区指针 ---------- */
   laneX(lane, e) { return (e.clientX - lane.getBoundingClientRect().left) / this.p.zoom; }
