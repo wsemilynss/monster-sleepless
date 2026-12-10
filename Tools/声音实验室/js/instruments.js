@@ -240,7 +240,14 @@ def({id: 'fm-bell', name: 'FM 钟', en: 'FM Bell', cat: 'mallet', engine: 'fm', 
   p: {level: .6, tone: .6, decay: .7, bark: .2, trem: 0},
   ops: [{ratio: 3.5, index: 4, decay: 2.4}, {ratio: 7.1, index: .8, decay: .3}], t60: [2, 7],
   note: '非整数频率比的 FM 产生钟一样的非谐分音。'});
-/* ---------- 参考模拟：由本地音频识别出的谐波谱 / 频谱包络 / 包络 / 颤音 / 噪声比例重建音色 ---------- */
+/* ---------- 参考采样：从参考音频里分离出的真实音符 / 击点 ---------- */
+def({id: 'ref-sampler', hidden: true, name: '参考采样音色', en: 'Reference Sampler', cat: 'life', engine: 'sampler', color: '#7fa7c9', range: [24, 108],
+  p: {level: 1, tune: 0, bright: .5, body: .5, rel: .3},
+  note: '由参考音频分离出的真实音符采样（谐波掩模提取）：未编辑的音符原样还原，改音高时按采样移调，改力度时按比例增益。'});
+def({id: 'ref-drums', hidden: true, name: '参考采样鼓组', en: 'Reference Drums', cat: 'drums', engine: 'sampler', kit: 'kit', drum: true, color: '#8a7f99', range: [35, 51],
+  p: {level: 1, tune: 0, bright: .5, body: .5, rel: .2},
+  note: '参考音频里最干净的击点（HPSS 分出瞬态）按力度分层，每一次击点使用真实的鼓声采样。'});
+/* ---------- 参考模拟（加法重合成，分离失败时的回退） ---------- */
 def({id: 'resynth', name: '参考模拟音色', en: 'Reference Resynth', cat: 'life', engine: 'resynth', color: '#7fa7c9', range: [24, 108],
   p: {level: .8, bright: .5, atk: .12, dec: .45, sus: .6, rel: .4, noise: .15, vibrato: .15, body: .5},
   note: '加法重合成：谐波幅度、频谱包络、起音 / 衰减、颤音与气息噪声都取自导入的参考音频。旋钮在识别值上微调。'});
@@ -564,6 +571,33 @@ function playResynth(ctx, out, inst, p, n, x) {
   reclaim(sources, nodes); return stop;
 }
 
+/* ---------- 参考采样回放 ---------- */
+const drumClass = m => m <= 37 ? 0 : m <= 41 ? 1 : 2;
+function playSampler(ctx, out, inst, p, n, x) {
+  const bank = SL.Banks?.get(x.profile?.bank); if (!bank) return n.when;
+  const drum = bank.kind === 'drums', items = bank.items;
+  let ix = Number.isInteger(n.k) && items[n.k] && (!drum || items[n.k].cls === drumClass(n.m)) ? n.k : -1;
+  if (ix < 0) {
+    let bd = Infinity;
+    items.forEach((c, i) => { const d = drum ? (c.cls === drumClass(n.m) ? Math.abs(c.v - n.vel) : 9) : Math.abs(c.mi - n.m) + Math.abs(Math.log2(Math.max(.05, c.dur) / Math.max(.05, n.dur))) * .6; if (d < bd) { bd = d; ix = i; } });
+  }
+  const it = items[ix], buf = ix >= 0 ? bank.buffer(ix) : null; if (!it || !buf) return n.when;
+  const rate = drum ? 2 ** (p.tune / 12) : 2 ** ((n.m - it.mi + p.tune) / 12), when0 = n.when - it.pre / rate, startAt = Math.max(when0, ctx.currentTime), off = Math.max(0, startAt - when0) * rate;
+  if (off >= buf.duration - .01) return n.when;
+  const src = ctx.createBufferSource(), g = ctx.createGain(), sources = [src], nodes = [g];
+  src.buffer = buf; src.playbackRate.value = rate;
+  const lvl = p.level * clamp(n.vel / Math.max(.12, it.v), .35, 2.2) ** .8, natEnd = startAt + (buf.duration - off) / rate;
+  let end = natEnd;
+  g.gain.setValueAtTime(off > 0 ? 0 : lvl, startAt); if (off > 0) g.gain.linearRampToValueAtTime(lvl, startAt + .004);
+  const noteEnd = n.when + n.dur;
+  if (!drum && n.dur < it.dur * .7 && noteEnd < natEnd - .05) { const rel = .03 + p.rel * .5; g.gain.setValueAtTime(lvl, noteEnd); g.gain.setTargetAtTime(0, noteEnd, rel / 3); end = noteEnd + rel * 1.4; }
+  let head = g;
+  if (Math.abs(p.bright - .5) > .02) { const f = ctx.createBiquadFilter(); f.type = 'highshelf'; f.frequency.value = 4000; f.gain.value = (p.bright - .5) * 16; head.connect(f); head = f; nodes.push(f); }
+  if (Math.abs(p.body - .5) > .02) { const f = ctx.createBiquadFilter(); f.type = 'lowshelf'; f.frequency.value = 220; f.gain.value = (p.body - .5) * 12; head.connect(f); head = f; nodes.push(f); }
+  src.connect(g); head.connect(out); src.start(startAt, off); src.stop(end + .02);
+  reclaim(sources, nodes); return end;
+}
+
 /* ---------- 打击乐 ---------- */
 function playPerc(ctx, out, inst, p, n) {
   const piece = PIECES[inst.kit][Math.round(n.m)]; if (!piece) return n.when;
@@ -616,10 +650,10 @@ function play(ctx, out, id, values, n, x = {}) {
   const inst = BY_ID[id] || BY_ID.guzheng;
   if (active > 160) return n.when;
   const p = x.modulated || modulate(inst, params(inst, values), x.dna, x.link || 0);
-  const note = {m: n.m, when: Math.max(n.when, ctx.currentTime), dur: Math.max(.03, n.dur), vel: clamp(n.vel ?? .8)};
+  const note = {m: n.m, when: Math.max(n.when, ctx.currentTime), dur: Math.max(.03, n.dur), vel: clamp(n.vel ?? .8), k: n.k};
   if (inst.engine === 'life') { x.life?.(note, p); return note.when + note.dur + 1; }
   active++;
-  const fn = {pluck: playPluck, modal: playModal, fm: playFM, bowed: playBowed, wind: playWind, synth: playSynth, perc: playPerc, resynth: playResynth}[inst.engine];
+  const fn = {pluck: playPluck, modal: playModal, fm: playFM, bowed: playBowed, wind: playWind, synth: playSynth, perc: playPerc, resynth: playResynth, sampler: playSampler}[inst.engine];
   let end = note.when + note.dur;
   try { end = fn(ctx, out, inst, p, note, x); } catch (e) { console.warn('instrument', id, e); }
   const offline = typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext;
@@ -637,7 +671,7 @@ async function fingerprint(id, values, m = 60, seconds = 1.6, extra = {}) {
   const buf = await ctx.startRendering();
   return {data: buf.getChannelData(0), sr, seconds};
 }
-const isDrum = id => BY_ID[id]?.engine === 'perc';
+const isDrum = id => BY_ID[id]?.engine === 'perc' || !!BY_ID[id]?.drum;
 const pieceName = (id, m) => PIECES[BY_ID[id]?.kit]?.[m]?.[0] || null;
 SL.Instruments = {CATEGORIES, SPEC, LIST: I, BY_ID, PIECES, GM, play, params, modulate, fingerprint, isDrum, pieceName, envAt};
 })();

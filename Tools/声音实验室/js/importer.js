@@ -195,7 +195,7 @@ class Importer {
   }
   mount(srcdoc, kind, name) {
     this.frame.setAttribute('sandbox', 'allow-scripts allow-pointer-lock');
-    this.frame.srcdoc = srcdoc; this.prevLum = null; this.mirror = null;
+    this.frame.srcdoc = srcdoc; this.prevLum = null; this.mirror = null; this.lowres = null;
     this.meta = {kind, name, at: new Date().toISOString(), frames: 0};
     this.engine.imported = {active: true, kind, name, features: null, blend: this.engine.imported?.blend ?? 1, showOverlay: true};
     document.body.dataset.object = 'import'; this.stage.hidden = false; this.onStatus?.('loading');
@@ -203,7 +203,7 @@ class Importer {
   unload() {
     this.frame.removeAttribute('srcdoc'); this.frame.src = 'about:blank'; this.stage.hidden = true;
     if (this.engine.imported) this.engine.imported.active = false;
-    document.body.dataset.object = 'pet'; this.meta = null; this.mirror = null; this.source = null; this.onStatus?.('off');
+    document.body.dataset.object = 'pet'; this.meta = null; this.mirror = null; this.lowres = null; this.source = null; this.onStatus?.('off');
   }
   setMirror(on) { try { this.frame.contentWindow?.postMessage({__soundlab: 'mirror', on}, '*'); } catch {} if (!on) this.mirror = null; }
   message(e) {
@@ -221,6 +221,8 @@ class Importer {
         features.cutAt = features.cut && (performance.now() - (prev.cutAt || 0)) > 1500 ? performance.now() : prev.cutAt || 0;
       } else { features.base = features.regions.slice(); features.cutAt = 0; }
       imp.features = features; this.meta.frames++;
+      /* 低清兜底：网页没有 canvas / video / img 可截取时，录制使用这一帧 64×64 的色彩近似 */
+      try { const lc = this.lowCanvas ||= Object.assign(document.createElement('canvas'), {width: d.w, height: d.h}); lc.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.pixels), d.w, d.h), 0, 0); this.lowres = lc; } catch {}
       this.onStatus?.('frame', features);
       return;
     }

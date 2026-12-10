@@ -17,6 +17,16 @@ const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [..
 const STORE = 'living-sound-arrangement-v1';
 const HEAD_W = 224, ROW = {inst: 60, engine: 36, input: 36, folder: 28, section: 28};
 const uid = (p = 't') => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+/* 片段里实际发声的音符（展开循环）：t 为相对片段起点的拍；超出片段长度的部分被裁掉 */
+function regionNotes(r) {
+  const u = r.loop ? clamp(r.ll || r.len, .25, r.len) : r.len, out = [];
+  for (let j = 0, off = 0; off < r.len - 1e-6; j++, off = j * u) {
+    for (const n of r.notes) { if (n.t >= u - 1e-6) continue; const t = off + n.t; if (t >= r.len - 1e-6) continue; out.push({...n, t, d: Math.min(n.d, u - n.t, r.len - t)}); }
+    if (!r.loop) break;
+  }
+  return out;
+}
+SL.regionNotes = regionNotes;
 
 /* 视觉推导层 = 调音台通道（与 audio.js 的 strip id 一致） */
 const LAYERS = [
@@ -52,7 +62,8 @@ function sanitize(p) {
       profile: t.profile && typeof t.profile === 'object' ? t.profile : null,
       eq: Array.isArray(t.eq) ? t.eq.filter(x => Array.isArray(x) && Number.isFinite(+x[0]) && Number.isFinite(+x[1])).slice(0, 12).map(([f, g]) => [clamp(+f, 20, 20000), clamp(+g, -18, 18)]) : null,
       regions: (t.regions || []).map(r => ({id: String(r.id || uid('r')), start: Math.max(0, Number(r.start) || 0), len: Math.max(.25, Number(r.len) || 4), name: String(r.name || '').slice(0, 40),
-        notes: audio ? [] : (r.notes || []).filter(n => Number.isFinite(n.m)).map(n => ({t: Math.max(0, +n.t || 0), d: Math.max(.03, +n.d || .25), m: clamp(+n.m, 12, 120), v: clamp(+n.v || .8, .02, 1)})),
+        loop: !!r.loop, ll: clamp(Number(r.ll) || Math.max(.25, Number(r.len) || 4), .25, Math.max(.25, Number(r.len) || 4)),
+        notes: audio ? [] : (r.notes || []).filter(n => Number.isFinite(n.m)).map(n => ({t: Math.max(0, +n.t || 0), d: Math.max(.03, +n.d || .25), m: clamp(+n.m, 12, 120), v: clamp(+n.v || .8, .02, 1), ...(Number.isInteger(n.k) ? {k: n.k} : {})})),
         ...(audio ? {clip: String(r.clip || ''), offset: Math.max(0, Number(r.offset) || 0), gain: clamp(Number(r.gain ?? 1), 0, 2)} : {})}))
     };
   });
@@ -129,11 +140,12 @@ class Arranger {
     <div class="arr-editor" id="arrEditor">
       <div class="ed-tabs" role="tablist"><button type="button" role="tab" data-ed="smart" aria-selected="true">音色编辑</button><button type="button" role="tab" data-ed="roll" aria-selected="false">钢琴卷帘</button>
         <div class="ed-roll-tools" id="rollTools"><label>网格<select id="rollGrid"><option value="1">1/4</option><option value=".5">1/8</option><option value=".25" selected>1/16</option><option value=".3333333">1/8 三连</option></select></label><button type="button" class="mini-btn" id="rollQuant">量化</button><button type="button" class="mini-btn" data-tr="-12">−8va</button><button type="button" class="mini-btn" data-tr="-1">−1</button><button type="button" class="mini-btn" data-tr="1">＋1</button><button type="button" class="mini-btn" data-tr="12">＋8va</button><span class="roll-hint">单击添加 · 拖动移动 · 拖右缘改时值 · 双击删除 · 底栏拖力度</span></div>
+        <div class="ed-loop" id="edLoopBox" hidden><label class="check" title="把片段内容在片段长度内重复播放；也可拖动片段右上角的 ↻ 句柄"><input type="checkbox" id="edLoop"> ↻ 循环片段</label><label class="ed-ll">单元<input type="number" id="edLoopLen" min=".25" step=".25"> 拍</label></div>
         <span class="ed-title" id="edTitle"></span></div>
       <div class="ed-body"><div class="ed-smart" id="edSmart"></div><canvas class="ed-roll" id="edRoll" hidden aria-label="钢琴卷帘"></canvas></div>
     </div>`;
     this.roll = new SL.PianoRoll($('#edRoll'), {
-      getRegion: () => isAudio(this.track()) ? null : this.region(), getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
+      getRegion: () => { const r = isAudio(this.track()) ? null : this.region(); return r && r.loop ? new Proxy(r, {get: (o, k) => k === 'len' ? this.loopUnit(o) : o[k], set: (o, k, v) => { o[k] = v; return true; }}) : r; }, getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
       beforeEdit: () => this.snapshot(), cancelEdit: () => this.undo.pop(),
       onEdit: commit => { if (commit) this.save(); this.renderRegion(this.selRegion); }, scaleInfo: () => this.scale(), locate: b => this.locate(b)
     });
@@ -171,6 +183,8 @@ class Arranger {
       if (item) this.loadInstrument(item.dataset.lib);
     });
     $$('[data-ed]').forEach(b => b.addEventListener('click', () => this.setEditor(b.dataset.ed)));
+    $('#edLoop').addEventListener('change', e => this.setLoop(e.target.checked));
+    $('#edLoopLen').addEventListener('change', e => { const r = this.region(); if (!r) return; this.snapshot(); r.ll = clamp(Number(e.target.value) || r.ll || r.len, .25, r.len); this.renderRegion(r.id); this.save(); this.syncLoopUI(); this.roll.draw(); });
     $('#rollGrid').addEventListener('change', e => { this.roll.grid = Number(e.target.value); this.roll.draw(); });
     $('#rollQuant').addEventListener('click', () => this.roll.quantize());
     $$('[data-tr]').forEach(b => b.addEventListener('click', () => this.roll.transpose(Number(b.dataset.tr))));
@@ -282,16 +296,19 @@ class Arranger {
     host.append(SL.UI.knob({label: '音量', size: 'sm', min: 0, max: 1.5, value: t.vol, def: eng ? 1 : .8, step: .01, format: v => `${Math.round(20 * Math.log10(Math.max(v, .001)))}dB`, onInput: v => { t.vol = v; this.applyMix(); }, onChange: () => this.save()}));
     if (!eng) host.closest('.arr-head').title = '声像、空间发送与视觉联动在下方「音色编辑」';
   }
+  /* 循环：unit = 循环单元（拍）；iters = 重复次数；内容在每个单元里重复 */
+  loopUnit(r) { return r.loop ? clamp(r.ll || r.len, .25, r.len) : r.len; }
+  loopMarks(r) { if (!r.loop) return ''; const u = this.loopUnit(r); let h = ''; for (let j = 1; j * u < r.len - .01; j++) h += `<i class="rg-sep" style="left:${(j * u / r.len * 100).toFixed(3)}%"></i>`; return h; }
   regionHtml(t, r) {
-    const z = this.p.zoom;
+    const z = this.p.zoom, u = this.loopUnit(r), flags = `${r.loop ? ' rg-looped' : ''}`, handles = `<i class="rg-loop" data-loop title="拖动设定循环：把片段内容重复到指定长度">↻</i><i class="rg-edge" data-edge></i>`;
     if (isAudio(t)) {
-      const clip = SL.Clips.get(r.clip), secs = r.len / this.bps, frac = clip ? clamp((clip.duration - r.offset) / secs, 0, 1) : 1, pts = SL.Clips.window(clip, r.offset, secs * frac, 96), N = pts.length;
-      let d = ''; if (clip) { for (let i = 0; i < N; i++) d += `${i ? 'L' : 'M'}${(i / (N - 1) * 100 * frac).toFixed(2)} ${(50 - Math.min(1, pts[i] * (r.gain ?? 1)) * 46).toFixed(1)}`; for (let i = N - 1; i >= 0; i--) d += `L${(i / (N - 1) * 100 * frac).toFixed(2)} ${(50 + Math.min(1, pts[i] * (r.gain ?? 1)) * 46).toFixed(1)}`; d += 'Z'; }
-      return `<div class="arr-region rg-audio" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}${clip ? '' : ' · 载入中…'}</span><svg class="rg-wave" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}"/></svg><i class="rg-edge" data-edge></i></div>`;
+      const clip = SL.Clips.get(r.clip), secs = u / this.bps, frac = clip ? clamp((clip.duration - r.offset) / secs, 0, 1) : 1, pts = SL.Clips.window(clip, r.offset, secs * frac, 96), N = pts.length, g = r.gain ?? 1, iters = r.loop ? Math.ceil(r.len / u - 1e-6) : 1;
+      let d = ''; if (clip) for (let j = 0; j < iters; j++) { const x0 = j * u, X = i => ((x0 + i / (N - 1) * u * frac) / r.len * 100).toFixed(2); for (let i = 0; i < N; i++) d += `${i ? 'L' : 'M'}${X(i)} ${(50 - Math.min(1, pts[i] * g) * 46).toFixed(1)}`; for (let i = N - 1; i >= 0; i--) d += `L${X(i)} ${(50 + Math.min(1, pts[i] * g) * 46).toFixed(1)}`; d += 'Z'; }
+      return `<div class="arr-region rg-audio${flags}" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}${clip ? '' : ' · 载入中…'}</span><svg class="rg-wave" viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${d}"/></svg>${this.loopMarks(r)}${handles}</div>`;
     }
     const ms = r.notes.map(n => n.m), lo = ms.length ? Math.min(...ms) - 1 : 0, hi = ms.length ? Math.max(...ms) + 1 : 1, span = Math.max(6, hi - lo);
-    const notes = r.notes.filter(n => n.t < r.len).map(n => `<rect x="${(n.t / r.len * 100).toFixed(2)}" y="${((hi - n.m) / span * 100).toFixed(2)}" width="${Math.max(.6, Math.min(n.d, r.len - n.t) / r.len * 100).toFixed(2)}" height="${Math.max(3, 100 / span).toFixed(2)}" opacity="${(.45 + n.v * .55).toFixed(2)}"/>`).join('');
-    return `<div class="arr-region" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}</span><svg class="rg-notes" viewBox="0 0 100 100" preserveAspectRatio="none">${notes}</svg><i class="rg-edge" data-edge></i></div>`;
+    const notes = regionNotes(r).map(n => `<rect x="${(n.t / r.len * 100).toFixed(2)}" y="${((hi - n.m) / span * 100).toFixed(2)}" width="${Math.max(.6, n.d / r.len * 100).toFixed(2)}" height="${Math.max(3, 100 / span).toFixed(2)}" opacity="${(.45 + n.v * .55).toFixed(2)}"/>`).join('');
+    return `<div class="arr-region${flags}" data-region="${r.id}" data-sel="${r.id === this.selRegion}" style="left:${r.start * z}px;width:${Math.max(6, r.len * z)}px"><span class="rg-name">${escapeHtml(r.name || t.name)}</span><svg class="rg-notes" viewBox="0 0 100 100" preserveAspectRatio="none">${notes}</svg>${this.loopMarks(r)}${handles}</div>`;
   }
   renderRegion(id) {
     const f = this.findRegion(id); if (!f) return; const el = $(`[data-region="${id}"]`); if (!el) return;
@@ -301,7 +318,7 @@ class Arranger {
   renderLibrary() {
     const q = ($('#libSearch')?.value || '').trim().toLowerCase(), cur = this.track()?.inst;
     $('#libList').innerHTML = INS.CATEGORIES.map(c => {
-      const list = INS.LIST.filter(i => i.cat === c.id && (!q || `${i.name}${i.en}${c.name}`.toLowerCase().includes(q)));
+      const list = INS.LIST.filter(i => !i.hidden && i.cat === c.id && (!q || `${i.name}${i.en}${c.name}`.toLowerCase().includes(q)));
       if (!list.length) return '';
       return `<section class="lib-cat${c.id.startsWith('east') ? ' east' : ''}"><button type="button" class="lib-cat-head" data-cat-toggle><b>${c.name}</b><small>${c.en}</small></button>
         ${list.map(i => `<div class="lib-item" data-lib="${i.id}" data-cur="${i.id === cur}" style="--c:${i.color}" title="${escapeHtml(i.note)}" role="button" tabindex="0"><i></i><span><b>${i.name}</b><small>${i.en}</small></span><button type="button" class="lib-add" data-lib-add="${i.id}" title="以「${i.name}」新建轨道" aria-label="新建 ${i.name} 轨道">＋</button></div>`).join('')}</section>`;
@@ -327,7 +344,7 @@ class Arranger {
     this.fpKey = ''; this.render(); this.renderLibrary(); this.renderEditor(); this.save();
     this.audition(t, this.previewNote(t), .85); this.toast(`已载入「${inst.name}」· ${inst.note.split('。')[0]}`);
   }
-  previewNote(t) { const inst = INS.BY_ID[t.inst]; if (!inst) return 60; if (inst.engine === 'perc') return 36; const [lo, hi] = inst.range; return clamp(this.scale().root + 12 * Math.round(((lo + hi) / 2 - this.scale().root) / 12), lo, hi); }
+  previewNote(t) { const inst = INS.BY_ID[t.inst]; if (!inst) return 60; if (INS.isDrum(t.inst)) return 36; const [lo, hi] = inst.range; return clamp(this.scale().root + 12 * Math.round(((lo + hi) / 2 - this.scale().root) / 12), lo, hi); }
   /* ---------- 外部音频轨 ---------- */
   async importAudioFiles(files, atBeat = null) {
     if (!files?.length) return;
@@ -448,15 +465,18 @@ class Arranger {
     if (!regEl || !lane) return;
     const f = this.findRegion(regEl.dataset.region); if (!f) return;
     e.preventDefault(); this.select(f.t.id, f.r.id); $('#arrScroll').focus({preventScroll: true});
-    const edge = !!e.target.closest('[data-edge]'), b = this.laneX(lane, e);
+    const edge = !!e.target.closest('[data-edge]'), loopH = !!e.target.closest('[data-loop]'), b = this.laneX(lane, e);
     let target = f;
-    if (e.altKey && !edge) { const copy = {...JSON.parse(JSON.stringify(f.r)), id: uid('r')}; this.snapshot(); f.t.regions.push(copy); target = {t: f.t, r: copy}; this.render(); this.select(f.t.id, copy.id); }
+    if (e.altKey && !edge && !loopH) { const copy = {...JSON.parse(JSON.stringify(f.r)), id: uid('r')}; this.snapshot(); f.t.regions.push(copy); target = {t: f.t, r: copy}; this.render(); this.select(f.t.id, copy.id); }
     else this.snapshot();
-    const d = {f: target, edge, b, start: target.r.start, len: target.r.len, moved: false};
+    const d = {f: target, edge, loopH, b, start: target.r.start, len: target.r.len, unit: this.loopUnit(target.r), wasLoop: !!target.r.loop, moved: false};
     const move = ev => {
-      const l2 = $(`[data-lane="${d.f.t.id}"]`) || lane, nb = this.laneX(l2, ev), db = nb - d.b;
+      const l2 = $(`[data-lane="${d.f.t.id}"]`) || lane, nb = this.laneX(l2, ev), db = nb - d.b, r = d.f.r;
       if (Math.abs(db) * this.p.zoom > 2) d.moved = true;
-      if (d.edge) { d.f.r.len = Math.max(this.p.snap || .25, this.snapB(d.len + db) || .25); if (isAudio(d.f.t)) { const clip = SL.Clips.get(d.f.r.clip); if (clip) d.f.r.len = Math.max(.25, Math.min(d.f.r.len, (clip.duration - d.f.r.offset) * this.bps)); } }
+      if (d.loopH) {
+        const nl = Math.max(.25, this.snapB(d.len + db) || .25);
+        if (nl > d.unit + .01) { r.loop = true; r.ll = d.unit; r.len = nl; } else { r.len = nl; r.ll = Math.min(d.unit, nl); r.loop = d.wasLoop; }
+      } else if (d.edge) { r.len = Math.max(this.p.snap || .25, this.snapB(d.len + db) || .25); if (isAudio(d.f.t) && !r.loop) { const clip = SL.Clips.get(r.clip); if (clip) r.len = Math.max(.25, Math.min(r.len, (clip.duration - r.offset) * this.bps)); } }
       else {
         d.f.r.start = Math.max(0, this.snapB(d.start + db));
         const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.arr-lane[data-lane]');
@@ -501,7 +521,21 @@ class Arranger {
     $('#edSmart').hidden = tab !== 'smart'; $('#edRoll').hidden = tab !== 'roll'; $('#rollTools').hidden = tab !== 'roll';
     if (tab === 'roll') requestAnimationFrame(() => this.roll.draw());
   }
+  /* 片段循环：开启时以当前长度为循环单元，并铺满到循环区终点（或 4 倍长度）；关闭时回到单元长度 */
+  setLoop(on) {
+    const r = this.region(); if (!r) return; this.snapshot();
+    if (on && !r.loop) { const u = r.len, target = this.p.cycle.on && this.p.cycle.end - r.start > u * 1.5 ? this.p.cycle.end - r.start : u * 4; r.loop = true; r.ll = u; r.len = Math.ceil(target / u - 1e-6) * u; }
+    else if (!on && r.loop) { r.len = this.loopUnit(r); r.loop = false; }
+    this.renderRegion(r.id); this.layout(); this.save(); this.syncLoopUI(); this.roll.draw();
+    this.toast(r.loop ? `片段已设为循环 · 单元 ${r.ll} 拍 × ${Math.ceil(r.len / r.ll - 1e-6)}` : '片段循环已关闭');
+  }
+  syncLoopUI() {
+    const r = this.p.sel?.startsWith('eng:') ? null : this.region(), box = $('#edLoopBox'); if (!box) return;
+    box.hidden = !r; if (!r) return;
+    $('#edLoop').checked = !!r.loop; const ll = $('#edLoopLen'); ll.disabled = !r.loop; ll.max = r.len; if (document.activeElement !== ll) ll.value = r.loop ? +this.loopUnit(r).toFixed(3) : +r.len.toFixed(3);
+  }
   renderEditor() {
+    this.syncLoopUI();
     const host = $('#edSmart'), sel = this.p.sel;
     this.setEditor(this.editorTab);
     if (sel?.startsWith('eng:')) { const l = this.layers().find(x => `eng:${x.id}` === sel); if (l) return this.renderEngineEditor(host, l); this.p.sel = null; }
@@ -509,7 +543,7 @@ class Arranger {
     if (isAudio(t)) return this.renderAudioEditor(host, t);
     $('#edTitle').textContent = t ? `${t.name}${this.region() ? ` · 片段 ${Math.floor(this.region().start / 4) + 1}–${Math.floor((this.region().start + this.region().len - .01) / 4) + 1} 小节` : ''}` : '';
     if (!t) { host.innerHTML = `<div class="ed-empty"><b>选择一条轨道</b><p>点击左侧轨道头，在这里编辑它的音色（旋钮）、试听并查看「音色指纹」。视觉推导层显示它由哪些视觉量驱动。</p></div>`; this.roll.draw(); return; }
-    const inst = INS.BY_ID[t.inst], cat = INS.CATEGORIES.find(c => c.id === inst.cat), engName = {pluck: 'Karplus–Strong 拨弦', modal: '模态合成', fm: '两算子 FM', bowed: '弓弦激励 + 共振峰', wind: '谐波 + 气息 + 簧 / 膜', synth: '减法合成 · 模拟', perc: '打击乐合成', life: '视觉推导音色', resynth: t.profile ? `加法重合成 · ${t.profile.label || '参考音频识别'}` : '加法重合成'}[inst.engine];
+    const inst = INS.BY_ID[t.inst], cat = INS.CATEGORIES.find(c => c.id === inst.cat), engName = {pluck: 'Karplus–Strong 拨弦', modal: '模态合成', fm: '两算子 FM', bowed: '弓弦激励 + 共振峰', wind: '谐波 + 气息 + 簧 / 膜', synth: '减法合成 · 模拟', perc: '打击乐合成', life: '视觉推导音色', sampler: '参考采样 · 分离出的真实音符', resynth: t.profile ? `加法重合成 · ${t.profile.label || '参考音频识别'}` : '加法重合成'}[inst.engine];
     host.innerHTML = `<div class="sc" style="--c:${t.color}">
       <div class="sc-id"><div class="sc-inst"><i></i><div><b>${inst.name}</b><small>${cat?.name || ''} · ${engName}</small></div><button type="button" class="mini-btn" id="scLib">更换音色</button></div>
         <p class="sc-note">${escapeHtml(inst.note)}</p>
@@ -575,7 +609,7 @@ class Arranger {
     this.roll.draw();
   }
   buildKeys(host, t) {
-    const inst = INS.BY_ID[t.inst], perc = inst.engine === 'perc';
+    const inst = INS.BY_ID[t.inst], perc = INS.isDrum(t.inst);
     if (perc) { host.innerHTML = Object.entries(INS.PIECES[inst.kit]).map(([m, [n]]) => `<button type="button" class="pad" data-m="${m}">${n}</button>`).join(''); host.classList.add('pads'); }
     else {
       host.classList.remove('pads');
@@ -647,7 +681,7 @@ class Arranger {
   setBpm(v) {
     if (!Number.isFinite(v)) return; const pos = this.positionNow(), nb = clamp(Math.round(v), 30, 220), k = nb / this.p.bpm;
     /* 外部音频不伸缩：速度改变时按真实时长换算片段长度 */
-    if (k !== 1) for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) r.len = Math.max(.25, r.len * k);
+    if (k !== 1) for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) { r.len = Math.max(.25, r.len * k); r.ll = Math.max(.25, (r.ll || r.len) * k); }
     this.p.bpm = nb; if (this.playing) { this.stopAudio(.01); this.b0 = pos; this.t0 = this.audio.ctx.currentTime; this.schedE = 0; this._lastEnd = null; }
     if (k !== 1 && this.p.tracks.some(isAudio)) { for (const t of this.p.tracks) if (isAudio(t)) for (const r of t.regions) this.renderRegion(r.id); }
     this.syncTransport(); this.save();
@@ -687,18 +721,25 @@ class Arranger {
     for (const t of this.p.tracks) {
       if (isAudio(t)) {
         for (const r of t.regions) {
-          const until = Math.min(r.len, cEnd - r.start);
-          if (r.start >= p0 && r.start < p1) this.playAudioRegion(t, r, 0, tAt + (r.start - p0) / bps, until);
-          else if (jump && r.start < p0 && r.start + r.len > p0) this.playAudioRegion(t, r, p0 - r.start, tAt, until);
+          const u = this.loopUnit(r), iters = r.loop ? Math.ceil(r.len / u - 1e-6) : 1;
+          for (let j = 0; j < iters; j++) {
+            const a = r.start + j * u, un = Math.min(u, r.len - j * u), until = Math.min(un, cEnd - a);
+            if (a >= p0 && a < p1) this.playAudioRegion(t, r, 0, tAt + (a - p0) / bps, until);
+            else if (jump && a < p0 && a + un > p0) this.playAudioRegion(t, r, p0 - a, tAt, until);
+          }
         }
         continue;
       }
       for (const r of t.regions) {
         if (r.start >= p1 || r.start + r.len <= p0) continue;
-        for (const n of r.notes) {
-          const s = r.start + n.t; if (n.t >= r.len || s < p0 || s >= p1) continue;
-          const end = Math.min(s + n.d, r.start + r.len, cEnd);
-          this.play(t, {m: n.m, when: tAt + (s - p0) / bps, dur: Math.max(.03, (end - s) / bps), vel: n.v});
+        const u = this.loopUnit(r), iters = r.loop ? Math.ceil(r.len / u - 1e-6) : 1;
+        for (let j = 0; j < iters; j++) {
+          const off = j * u, a = r.start + off, un = Math.min(u, r.len - off); if (a >= p1 || a + un <= p0) continue;
+          for (const n of r.notes) {
+            if (n.t >= un - 1e-6) continue; const s = a + n.t; if (s < p0 || s >= p1) continue;
+            const end = Math.min(s + n.d, a + un, cEnd);
+            this.play(t, {m: n.m, when: tAt + (s - p0) / bps, dur: Math.max(.03, (end - s) / bps), vel: n.v, k: n.k});
+          }
         }
       }
     }
@@ -751,7 +792,7 @@ class Arranger {
     if (!deckOpen) return;
     const typingMap = {a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11, k: 12, o: 13, l: 14, p: 15, ';': 16};
     if (this.typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (k in typingMap) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const t = this.track(); if (!t) { this.toast('先选择一条乐器轨'); return; } if (isAudio(t)) { this.toast('外部音频轨不能弹奏 · 请选择乐器轨'); return; } const inst = INS.BY_ID[t.inst]; const base = inst.engine === 'perc' ? 36 : this.scale().root + this.octave * 12; this.noteOn(t, base + typingMap[k], this.vel, `key:${k}`); return; }
+      if (k in typingMap) { e.preventDefault(); e.stopImmediatePropagation(); if (e.repeat) return; const t = this.track(); if (!t) { this.toast('先选择一条乐器轨'); return; } if (isAudio(t)) { this.toast('外部音频轨不能弹奏 · 请选择乐器轨'); return; } const inst = INS.BY_ID[t.inst]; const base = INS.isDrum(t.inst) ? 36 : this.scale().root + this.octave * 12; this.noteOn(t, base + typingMap[k], this.vel, `key:${k}`); return; }
       if (k === 'z' || k === 'x') { e.preventDefault(); e.stopImmediatePropagation(); this.octave = clamp(this.octave + (k === 'z' ? -1 : 1), -3, 3); this.toast(`八度 ${this.octave >= 0 ? '+' : ''}${this.octave}`); return; }
       if (k === 'c' || k === 'v') { e.preventDefault(); e.stopImmediatePropagation(); this.vel = clamp(this.vel + (k === 'c' ? -.1 : .1), .1, 1); this.toast(`力度 ${Math.round(this.vel * 127)}`); return; }
     }
@@ -889,7 +930,7 @@ class Arranger {
       lines.push(`  ${file}  峰值 ${(20 * Math.log10(Math.max(peak, 1e-6))).toFixed(1)} dBFS`);
     });
     if ($('#stemMidi').checked && this.p.tracks.some(t => !isAudio(t))) {
-      const mt = this.p.tracks.filter(t => !isAudio(t)).map(t => ({name: t.name, program: INS.GM[t.inst] || 0, drum: INS.isDrum(t.inst), notes: t.regions.flatMap(r => r.notes.filter(n => n.t < r.len).map(n => ({beat: r.start + n.t - run.from, len: Math.min(n.d, r.len - n.t), m: n.m, v: n.v}))).filter(n => n.beat >= 0)}));
+      const mt = this.p.tracks.filter(t => !isAudio(t)).map(t => ({name: t.name, program: INS.GM[t.inst] || 0, drum: INS.isDrum(t.inst), notes: t.regions.flatMap(r => regionNotes(r).map(n => ({beat: r.start + n.t - run.from, len: n.d, m: n.m, v: n.v}))).filter(n => n.beat >= 0)}));
       files.push({name: 'arrangement.mid', data: P.midi({bpm: this.p.bpm, name: '声音实验室 · 视觉推导编曲', tracks: mt})});
     }
     const s = this.engine.renderers().sound;

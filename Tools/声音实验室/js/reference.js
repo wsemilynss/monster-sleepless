@@ -37,13 +37,14 @@ const TEMPL = [['', [0, 4, 7]], ['m', [0, 3, 7]], ['7', [0, 4, 7, 10]], ['maj7',
 const median = a => { if (!a.length) return 0; const s = Float64Array.from(a).sort(); return s[s.length >> 1]; };
 const pct = (a, p) => { if (!a.length) return 0; const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
 function corr(a, b) { let ma = 0, mb = 0; for (let i = 0; i < 12; i++) { ma += a[i]; mb += b[i]; } ma /= 12; mb /= 12; let ab = 0, aa = 0, bb = 0; for (let i = 0; i < 12; i++) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; } return ab / Math.sqrt(aa * bb + 1e-12); }
-function analyse(x, sr, prog) {
+function analyse(x, sr, prog, opts) {
   const nF = Math.max(1, Math.floor((x.length - N) / HOP) + 1), half = N / 2, binHz = sr / N, fps = sr / HOP, dur = x.length / sr;
   const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = .5 - .5 * Math.cos(2 * Math.PI * i / (N - 1));
   const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(half), prevLm = new Float32Array(half);
   const rms = new Float32Array(nF), cen = new Float32Array(nF), flat = new Float32Array(nF), flux = new Float32Array(nF), fK = new Float32Array(nF), fS = new Float32Array(nF), fH = new Float32Array(nF), lowE = new Float32Array(nF), hiE = new Float32Array(nF), totE = new Float32Array(nF);
   const chroma = new Float32Array(nF * 12), mel = new Float32Array(nF), melC = new Float32Array(nF), bas = new Float32Array(nF), basC = new Float32Array(nF);
   const NB = 32, F0 = 50, F1 = 10000, envAcc = new Float64Array(NB); let envN = 0;
+  const BF = opts && opts.bands ? new Float32Array(nF * NB) : null;
   const harmAcc = new Float64Array(12), bassAcc = new Float64Array(8); let harmN = 0, bassN = 0;
   const bandOf = new Int16Array(half), pcOf = new Int8Array(half);
   for (let k = 0; k < half; k++) { const hz = k * binHz; bandOf[k] = hz < F0 || hz > F1 ? -1 : Math.min(NB - 1, Math.floor(Math.log(hz / F0) / Math.log(F1 / F0) * NB)); pcOf[k] = hz < 55 || hz > 2200 ? -1 : ((Math.round(12 * Math.log2(hz / 440)) + 69) % 12 + 12) % 12; }
@@ -62,7 +63,7 @@ function analyse(x, sr, prog) {
       const lm = Math.log(1 + 1000 * m), d = lm - prevLm[k]; prevLm[k] = lm;
       if (d > 0) { fl += d; if (hz >= 40 && hz < 150) fk += d; else if (hz >= 1000 && hz < 4500) fs += d; else if (hz >= 6000) fh += d; }
       if (hz < 250) lo += p; else if (hz > 4000) hi += p;
-      const b = bandOf[k]; if (b >= 0) envAcc[b] += p;
+      const b = bandOf[k]; if (b >= 0) { envAcc[b] += p; if (BF) BF[f * NB + b] += p; }
     }
     envN++;
     cen[f] = msum > 1e-9 ? wsum / msum : 0; flat[f] = lin > 1e-9 ? Math.exp(logSum / cnt) / (lin / cnt) : 1;
@@ -130,6 +131,9 @@ function analyse(x, sr, prog) {
   const vibR = [], vibD = [];
   for (const n of notes) { if (n.d < .35 || n.cents.length < 12) continue; const c = n.cents, L = c.length, mx = (L - 1) / 2; let sx = 0, sy = 0, sxy = 0, sxx = 0; c.forEach((y, i) => { sx += i; sy += y; sxy += i * y; sxx += i * i; }); const k = (L * sxy - sx * sy) / (L * sxx - sx * sx + 1e-9), b0 = (sy - k * sx) / L; const r = c.map((y, i) => (y - (b0 + k * i)) * 100); let zc = 0, v = 0; for (let i = 1; i < L; i++) { if ((r[i - 1] < 0) !== (r[i] < 0)) zc++; v += r[i] * r[i]; } const rate = zc / 2 / n.d, depth = Math.sqrt(v / L) * 1.4; if (rate > 3 && rate < 9 && depth > 4) { vibR.push(rate); vibD.push(depth); } }
   for (const n of notes) delete n.cents;
+  /* 清理转写：合并同音的碎片，去掉过短且弱的音 */
+  for (let i = notes.length - 1; i > 0; i--) { const a = notes[i - 1], b = notes[i]; if (a.m === b.m && b.t - (a.t + a.d) < .06) { a.d = b.t + b.d - a.t; a.v = Math.max(a.v, b.v); notes.splice(i, 1); } }
+  for (let i = notes.length - 1; i >= 0; i--) if (notes[i].d < .08 && notes[i].v < .3) notes.splice(i, 1);
   /* 低音：每拍一个 */
   const bass = []; for (let t = t0; t + .5 / bps < dur; t += 1 / bps) { const a = Math.floor(t * fps), b = Math.min(nF, Math.floor((t + 1 / bps) * fps)), ms = []; let e = 0; for (let f = a; f < b; f++) if (basC[f] > 2.2 && rms[f] > rmsThr) { ms.push(bas[f]); e += lowE[f]; } if (ms.length >= Math.max(2, (b - a) * .3)) { const m = Math.round(median(ms)), l = bass[bass.length - 1]; if (l && l.m === m && Math.abs(l.t + l.d - t) < .02 && l.d < 4 / bps) l.d += 1 / bps; else bass.push({t, d: 1 / bps, m, v: .75}); } }
   /* 打击：分带起音 */
@@ -157,17 +161,17 @@ function analyse(x, sr, prog) {
       centroid: median(actF.map(f => cen[f])), flatness: median(actF.map(f => flat[f])), attack: median(atk) || .02, decay: median(dec) || .3, sustain: median(sus) || .5, reverb: median(rev) || .3,
       vibHz: vibR.length ? median(vibR) : 0, vibCt: vibD.length ? median(vibD) : 0, dynamics: 20 * Math.log10((pct(rmsAct, .95) + 1e-6) / (pct(rmsAct, .1) + 1e-6))},
     shares: {bass: sumLow / (sumTot + 1e-12), air: sumHi / (sumTot + 1e-12), perc: sumP / (sumF + 1e-12), tonal: voicedShare, texture: median(actF.map(f => flat[f]))},
-    curve
+    curve, bands: BF ? BF.map(v => 10 * Math.log10(v + 1e-12)) : null, peak: opts && opts.bands ? x.reduce((m, v) => Math.max(m, Math.abs(v)), 0) : 0
   };
 }
-self.onmessage = e => { try { const r = analyse(e.data.x, e.data.sr, p => self.postMessage({progress: p})); self.postMessage({result: r}); } catch (err) { self.postMessage({error: String((err && err.message) || err)}); } };
+self.onmessage = e => { try { const r = analyse(e.data.x, e.data.sr, p => self.postMessage({progress: p}), e.data.opts); self.postMessage({result: r}); } catch (err) { self.postMessage({error: String((err && err.message) || err)}); } };
 `;
-function runWorker(x, onProgress) {
+function runWorker(x, onProgress, opts) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(new Blob([WORKER], {type: 'text/javascript'})), w = new Worker(url);
     w.onmessage = e => { if (e.data.progress != null) onProgress?.(e.data.progress); if (e.data.result) { w.terminate(); URL.revokeObjectURL(url); resolve(e.data.result); } if (e.data.error) { w.terminate(); URL.revokeObjectURL(url); reject(new Error(e.data.error)); } };
     w.onerror = e => { w.terminate(); URL.revokeObjectURL(url); reject(new Error(e.message || 'worker error')); };
-    w.postMessage({x, sr: SR}, [x.buffer]);
+    w.postMessage({x, sr: SR, opts}, [x.buffer]);
   });
 }
 async function monoAt(buffer, seconds = MAX_SEC) {
@@ -196,7 +200,7 @@ class Reference {
   async restoreSaved(clipId) {
     const rec = await SL.Assets.get(ASSET_ID), clip = await SL.Clips.ensure(clipId); if (!clip) return;
     this.clip = clip; this.file = new File([clip.bytes], clip.name, {type: clip.type});
-    if (rec?.clipId === clipId && rec.result) { this.res = rec.result; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; this.sim = this.simulate(this.res); }
+    if (rec?.clipId === clipId && rec.result) { this.res = rec.result; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; this.sim = this.simulate(this.res); this.ensureBanks(); }
     this.render();
   }
   /* ---------- 绑定 ---------- */
@@ -262,6 +266,11 @@ class Reference {
       const x = await monoAt(clip.buffer);
       const res = await runWorker(x, p => this.progress(p, p < .85 ? '识别中 · 频谱 / 音高 / 音级…' : '识别中 · 速度 / 和弦 / 音符…'));
       res.width = stereoWidth(clip.buffer); res.name = clip.name; res.truncated = clip.duration > MAX_SEC;
+      try {
+        this.progress(0, '分离 · 谐波掩模提取旋律 / 低音 / 和声，HPSS 取击点…');
+        const sep = await SL.Separator.build(clip, res, p => this.progress(p, p < .44 ? '分离 · 提取旋律音符…' : p < .58 ? '分离 · 提取低音…' : p < .9 ? '分离 · 提取和声…' : '分离 · 取击点采样…'));
+        res.sep = {notes: sep.notes, counts: sep.counts};
+      } catch (err) { console.warn('separate failed', err); APP.toast('声源分离失败，已改用合成近似（音质会差一些）'); }
       this.res = res; this.sim = this.simulate(res);
       this.progress(null);
       APP.store.log('state', 'reference_analysed', APP.engine.time, {origin: 'system', payload: {tempo: +res.tempo.toFixed(1), key: `${NAMES[res.key.root]} ${res.key.mode}`, notes: res.melody.length, chords: res.chords.length, drums: res.drums.length}});
@@ -275,8 +284,18 @@ class Reference {
   }
   openInputTab() { const b = $('[data-tab="input"]'); b?.click(); }
   progress(p, text = '') { const el = $('#refProgress'); if (!el) return; el.hidden = p == null; if (p != null) { el.style.setProperty('--p', `${Math.round(p * 100)}%`); $('span', el).textContent = `${text} ${Math.round(p * 100)}%`; } }
+  /* 分离出的真实采样 → 编曲分轨（音符时间不做量化，保持原有律动；k 指向采样库中的原音符） */
+  simulateSampled(res) {
+    const bpm = clamp(Math.round(res.tempo), 30, 220), bps = bpm / 60, S = ((Math.ceil(res.t0 * bps - 1e-6) - res.t0 * bps) + 1) % 1, B = t => +(S + t * bps).toFixed(4), beats = Math.ceil(res.duration * bps + S), key = k => `${this.clip.id}:${k}`;
+    const mk = (kind, role, name, inst, color, vol, send, react, dMul) => ({role, name, inst, color, vol, send, react,
+      notes: res.sep.notes[kind].map(n => ({t: B(n.t), d: +Math.max(.03, kind === 'drums' ? .25 : n.d * bps).toFixed(4), m: n.m, v: n.v, k: n.k})), profile: {bank: key(kind), label: `参考采样 · ${name}`}, params: {}});
+    const tracks = [mk('melody', '旋律', '旋律', 'ref-sampler', '#7fa7c9', .9, .2, .6), mk('pad', '和声', '和声', 'ref-sampler', '#a8b9d9', .8, .3, .15), mk('bass', '低音', '低音', 'ref-sampler', '#6c6a9c', .9, .1, .35), mk('drums', '打击', '打击', 'ref-drums', '#8a7f99', .9, .12, .5)];
+    for (const t of tracks) t.name = `模拟 · ${t.name}`;
+    return {bpm, offsetBeats: S, beats, ab: this.ab, eq: null, sampler: true, tracks};
+  }
   /* 识别结果 → 编曲分轨（拍点对齐到整数拍） */
   simulate(res) {
+    if (res.sep && this.clip) return this.simulateSampled(res);
     const bpm = clamp(Math.round(res.tempo), 30, 220), bps = bpm / 60, S = ((Math.ceil(res.t0 * bps - 1e-6) - res.t0 * bps) + 1) % 1, B = t => S + t * bps, q = b => Math.round(b * 4) / 4;
     const T = res.timbre, keyRoot = res.key.root, beats = Math.ceil(res.duration * bps + S);
     const melody = res.melody.map(n => ({t: q(B(n.t)), d: Math.max(.25, q(n.d * bps)), m: n.m, v: +n.v.toFixed(2)}));
@@ -346,25 +365,40 @@ class Reference {
     Object.assign(this, {clip: null, file: null, res: null, sim: null, similarity: null, eq: null, monitor: null});
     SL.Assets.del(ASSET_ID); this.persist(); APP.syncUI?.(); this.render(); APP.toast('参考音频已移除');
   }
+  async ensureBanks() {
+    if (!this.res?.sep || !this.clip || SL.Banks.has(`${this.clip.id}:melody`)) return;
+    if (this._banking) return this._banking;
+    this.render(); this.progress(0, '重建参考采样 · 分离…');
+    this._banking = SL.Separator.build(this.clip, this.res, p => this.progress(p, '重建参考采样 · 分离…')).catch(e => console.warn('bank rebuild', e)).finally(() => { this._banking = null; this.progress(null); });
+    return this._banking;
+  }
   /* 相似度：离线渲染模拟的前 20 秒（含频谱匹配 EQ），用同一套分析与参考逐项比较；
      第一次评估后按两者的长时频谱包络差，自动求出 9 段倍频程 EQ（频谱匹配），再渲染一次验证 */
   async evaluate(quiet = false, match = true) {
     if (!this.res || !this.sim || this.evaluating) return; this.evaluating = true; this.render();
     try {
+      await this.ensureBanks();
       const secs = Math.min(20, this.res.duration), INS = SL.Instruments, bps = this.sim.bpm / 60, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
       const renderSim = async eq => {
-        const ctx = new OAC(1, Math.floor(secs * SR), SR), out = ctx.createGain(); out.gain.value = 1.4; out.connect(ctx.destination);
+        const ctx = new OAC(1, Math.floor(secs * SR), SR), out = ctx.createGain(); out.gain.value = 1; out.connect(ctx.destination);
         let head = out; if (eq) { const chain = eq.map(([f, g], i, a) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === a.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = g; return b; }); for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]); chain[chain.length - 1].connect(out); head = chain[0]; }
-        for (const t of this.sim.tracks) for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps; if (at < 0 || at > secs) continue; INS.play(ctx, head, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: at, dur: n.d / bps, vel: n.v}, {profile: t.profile}); }
-        return runWorker((await ctx.startRendering()).getChannelData(0).slice());
+        for (const t of this.sim.tracks) { if (t.mute) continue; for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps; if (at < -.1 || at > secs) continue; INS.play(ctx, head, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: Math.max(0, at), dur: n.d / bps, vel: n.v, k: n.k}, {profile: t.profile}); } }
+        return runWorker((await ctx.startRendering()).getChannelData(0).slice(), null, {bands: true});
       };
-      const ref = await runWorker(await monoAt(this.clip.buffer, secs));
+      const ref = await runWorker(await monoAt(this.clip.buffer, secs), null, {bands: true});
       const cos = (a, b) => { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; } return ab / Math.sqrt(aa * bb + 1e-12); };
       const diffs = sim => ref.timbre.env.bands.map((v, i) => Math.max(-60, v) - Math.max(-60, sim.timbre.env.bands[i]));
       const score = sim => { const d = diffs(sim), envDiff = Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length);
-        return {harmony: clamp(cos(ref.chroma, sim.chroma)), melody: clamp(cos(ref.pcHist, sim.pcHist) || 0), timbre: clamp(Math.exp(-envDiff / 9)), rhythm: clamp(Math.min(ref.onsetRate, sim.onsetRate) / Math.max(ref.onsetRate, sim.onsetRate, 1e-6)), brightness: clamp(Math.min(ref.timbre.centroid, sim.timbre.centroid) / Math.max(ref.timbre.centroid, sim.timbre.centroid, 1))}; };
+        let spectro = null, lsd = null;
+        if (ref.bands && sim.bands) {
+          const A = ref.bands, Bd = sim.bands, n = Math.min(A.length, Bd.length), mx = A.reduce((m, v) => Math.max(m, v), -1e9), fl = mx - 70;
+          let ma = 0, mb = 0, c = 0; for (let i = 0; i < n; i++) { ma += Math.max(fl, Math.min(mx, A[i])); mb += Math.max(fl, Math.min(mx, Bd[i])); c++; } ma /= c; mb /= c;
+          let sab = 0, saa = 0, sbb = 0, sq = 0; for (let i = 0; i < n; i++) { const a = Math.max(fl, Math.min(mx, A[i])), b = Math.max(fl, Math.min(mx, Bd[i])); sab += (a - ma) * (b - mb); saa += (a - ma) ** 2; sbb += (b - mb) ** 2; sq += (a - b) ** 2; }
+          spectro = clamp(sab / Math.sqrt(saa * sbb + 1e-9)); lsd = Math.sqrt(sq / n);
+        }
+        return {harmony: clamp(cos(ref.chroma, sim.chroma)), melody: clamp(cos(ref.pcHist, sim.pcHist) || 0), timbre: clamp(Math.exp(-envDiff / 9)), spectro, lsd, peak: sim.peak, rhythm: clamp(Math.min(ref.onsetRate, sim.onsetRate) / Math.max(ref.onsetRate, sim.onsetRate, 1e-6)), brightness: clamp(Math.min(ref.timbre.centroid, sim.timbre.centroid) / Math.max(ref.timbre.centroid, sim.timbre.centroid, 1))}; };
       let sim = await renderSim(this.eq), before = score(sim), after = null;
-      if (match) {
+      if (match && !this.sim.sampler) {
         const env = ref.timbre.env, NB = env.bands.length, CENT = [63, 125, 250, 500, 1000, 2000, 4000, 8000, 12000];
         for (let pass = 0; pass < 3; pass++) {
           const d = diffs(sim), fc = b => env.f0 * (env.f1 / env.f0) ** ((b + .5) / NB);
@@ -403,7 +437,7 @@ class Reference {
     $('#refTimbre').innerHTML = `<div class="ref-harm" title="旋律谐波谱：第 1–12 次谐波的相对幅度（模拟音色直接使用）">${harm.map((v, i) => `<i style="--h:${Math.round(v * 100)}%" title="H${i + 1} ${v.toFixed(2)}"></i>`).join('')}</div>
       <div class="ref-tags"><span>亮度 <b>${Math.round(T.centroid)} Hz</b></span><span>起音 <b>${Math.round(T.attack * 1000)} ms</b></span><span>衰减 <b>${T.decay.toFixed(2)} s</b></span><span>噪声度 <b>${T.flatness.toFixed(2)}</b></span><span>空间 <b>${T.reverb.toFixed(2)}</b></span><span>宽度 <b>${r.width.toFixed(2)}</b></span><span>动态 <b>${T.dynamics.toFixed(1)} dB</b></span></div>`;
     const s = this.similarity;
-    $('#refSimilarity').innerHTML = s ? [['和声', s.harmony], ['旋律音级', s.melody], ['音色包络', s.timbre, s.before ? `${Math.round(s.before.timbre * 100)}→${Math.round(s.timbre * 100)}%` : null], ['节奏密度', s.rhythm], ['亮度', s.brightness]].map(([n, v, t]) => `<div class="recog-row"><span>${n}</span><i style="--v:${Math.round(v * 100)}%"></i><b>${t || `${Math.round(v * 100)}%`}</b></div>`).join('')
+    $('#refSimilarity').innerHTML = s ? [['和声', s.harmony], ['旋律音级', s.melody], ['频谱图', s.spectro ?? s.timbre, s.lsd != null ? `${Math.round((s.spectro ?? 0) * 100)}% · ${s.lsd.toFixed(1)} dB` : null], ['音色包络', s.timbre, s.before ? `${Math.round(s.before.timbre * 100)}→${Math.round(s.timbre * 100)}%` : null], ['节奏密度', s.rhythm], ['亮度', s.brightness]].map(([n, v, t]) => `<div class="recog-row"><span>${n}</span><i style="--v:${Math.round(v * 100)}%"></i><b>${t || `${Math.round(v * 100)}%`}</b></div>`).join('')
       + (s.eq ? `<div class="ref-eq" title="频谱匹配 EQ：按参考与模拟的长时频谱包络差自动求出，已加在每条模拟轨上">${s.eq.map(([f, g]) => `<i><b style="top:${(g >= 0 ? 50 - g * 3 : 50).toFixed(1)}%;height:${(Math.abs(g) * 3 + 2).toFixed(1)}%" title="${f} Hz ${g >= 0 ? '+' : ''}${g} dB"></b><small>${f >= 1000 ? `${f / 1000}k` : f}</small></i>`).join('')}</div>` : '')
       + `<p class="note">模拟分轨前 ${Math.round(s.seconds)} 秒离线渲染后与原声逐项比较${s.eq ? '；音色已用 9 段频谱匹配 EQ 校正' : ''}。分项独立，不合成总分。</p>` : '<p class="note">识别后自动评估模拟与原声的接近程度。</p>';
     this.renderApplied();
@@ -434,7 +468,7 @@ class Reference {
     Object.assign(this.opts, rec.opts || {}); this.ab = rec.ab || 'sim'; this.syncControls();
     const clip = await SL.Clips.restore(rec.clip); if (!clip) return;
     this.clip = clip; this.file = new File([clip.bytes], clip.name, {type: clip.type});
-    this.res = rec.result || null; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; if (this.res) this.sim = this.simulate(this.res);
+    this.res = rec.result || null; this.similarity = rec.similarity || null; this.prev = rec.prev || null; this.eq = rec.eq || null; if (this.res) { this.sim = this.simulate(this.res); this.ensureBanks(); }
     this.persist(); this.render();
   }
 }

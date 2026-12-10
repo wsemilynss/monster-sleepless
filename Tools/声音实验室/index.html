@@ -23,6 +23,7 @@
 <script src="js/recorder.js" defer></script>
 <script src="js/export.js" defer></script>
 <script src="js/assets.js" defer></script>
+<script src="js/separate.js" defer></script>
 <script src="js/pianoroll.js" defer></script>
 <script src="js/main.js" defer></script>
 <script src="js/tracks.js" defer></script>
@@ -372,7 +373,14 @@
   <header class="panel-head"><div><p class="eyebrow">CAPTURE · 本地录制</p><h2>录制与导出</h2></div><button id="recordClose" class="icon tiny" type="button" aria-label="关闭">×</button></header>
   <div class="panel-body">
     <div class="seg full" id="captureMode"><button type="button" data-capture="audio" aria-pressed="true">声音文件</button><button type="button" data-capture="video" aria-pressed="false">声画视频</button></div>
-    <canvas id="recordPreview" aria-label="视频预览"></canvas>
+    <canvas id="recordPreview" aria-label="视频取景预览：拖动平移，滚轮缩放"></canvas>
+    <div class="cap-cam video-only" data-no-num>
+      <div class="cap-row"><label>画幅<select id="capAspect"><option value="auto">跟随舞台 / 机身</option><option value="1.7777778">16 : 9 横屏</option><option value="0.5625">9 : 16 竖屏</option><option value="1">1 : 1</option><option value="1.3333333">4 : 3</option><option value="0.75">3 : 4</option></select></label><label>分辨率<select id="capRes"><option value="720">720p</option><option value="1080">1080p</option></select></label></div>
+      <div class="range-row"><label for="capZoom">缩放<small>画面里主体 / 机身的大小</small></label><output id="capZoomOut">100%</output><input id="capZoom" type="range" min=".25" max="6" step=".01" value="1"></div>
+      <div class="range-row"><label for="capPanX">水平位置</label><output></output><input id="capPanX" type="range" min="-1" max="1" step=".005" value="0"></div>
+      <div class="range-row"><label for="capPanY">垂直位置</label><output></output><input id="capPanY" type="range" min="-1" max="1" step=".005" value="0"></div>
+      <div class="button-row"><button type="button" class="wide-button" id="capFitSubject">对准主体</button><button type="button" class="wide-button" id="capReset">复位取景</button></div>
+    </div>
     <div class="capture-audio"><div class="level-meter"><i id="levelBar"></i></div><canvas id="captureWave" aria-label="录制波形"></canvas></div>
     <label class="select-label" for="captureFormat">格式</label>
     <select id="captureFormat"></select>

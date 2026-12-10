@@ -489,8 +489,8 @@ class PetRenderer {
     return s;
   }
   resize(w, h) {
-    const budget = 640000 * this.quality, dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const scale = clamp(Math.sqrt(budget / Math.max(w * h, 1)), .3, Math.min(dpr, 1.5));
+    const boost = this.boost || 1, budget = 640000 * this.quality * boost * boost, dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const scale = clamp(Math.sqrt(budget / Math.max(w * h, 1)), .3, Math.min(dpr, 1.5) * boost);
     const cw = Math.max(2, Math.round(w * scale)), ch = Math.max(2, Math.round(h * scale));
     if (this.canvas.width !== cw || this.canvas.height !== ch) { this.canvas.width = cw; this.canvas.height = ch; }
     this.pixelRatio = scale; return scale;

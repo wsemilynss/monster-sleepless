@@ -37,7 +37,7 @@ function collect() {
   for (const e of events) { const k = Math.floor((e.engineTime - (t1 - 120)) / 4); if (k >= 0 && k < 30) hist[k][e.track] = (hist[k][e.track] || 0) + 1; }
   const sc = arr?.scale(), pcs = new Set((sc?.degrees || []).map(d => ((Math.round(sc.root + d) % 12) + 12) % 12));
   const tracks = (arr?.p.tracks || []).map(t => {
-    const audio = t.kind === 'audio', notes = audio ? [] : t.regions.flatMap(r => r.notes.filter(n => n.t < r.len).map(n => ({...n, b: r.start + n.t})));
+    const audio = t.kind === 'audio', notes = audio ? [] : t.regions.flatMap(r => SL.regionNotes(r).map(n => ({...n, b: r.start + n.t})));
     const pitched = notes.filter(() => !SL.Instruments.isDrum(t.inst)), inScale = pitched.length ? pitched.filter(n => pcs.has(((Math.round(n.m) % 12) + 12) % 12)).length / pitched.length : null;
     const span = t.regions.reduce((m, r) => Math.max(m, r.start + r.len), 0), clip = audio ? SL.Clips.get(t.regions[0]?.clip) : null;
     return {id: t.id, name: t.name, kind: audio ? '外部音频' : SL.Instruments.BY_ID[t.inst]?.name || t.inst, role: t.role, group: t.group, mute: t.mute, solo: t.solo, notes, count: notes.length, inScale, drum: !audio && SL.Instruments.isDrum(t.inst),
