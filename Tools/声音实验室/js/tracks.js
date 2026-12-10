@@ -79,14 +79,14 @@ class Arranger {
       </div>
       <div class="arr-lcd" aria-live="off"><b id="arrPos">1 . 1 . 1</b><small id="arrTime">00:00.0</small><span class="lcd-sep"></span><label class="lcd-tempo"><input id="arrBpm" type="number" min="30" max="220" step="1" aria-label="速度 BPM"><small>BPM</small></label><span class="lcd-sep"></span><b id="arrKey">—</b><small>4/4 · 调式</small></div>
       <div class="arr-tools">
-        <button type="button" class="chip-btn" id="arrFollow" aria-pressed="false" title="速度跟随左侧生命节拍（加倍到 56–140 BPM）">跟随生命节拍</button>
-        <button type="button" class="chip-btn" id="arrTyping" aria-pressed="false" title="电脑键盘弹奏（A–K 白键，W E T Y U 黑键，Z / X 移八度，C / V 力度）">⌨ 键盘弹奏</button>
-        <label class="arr-snap">吸附<select id="arrSnap"><option value="4">小节</option><option value="1">拍</option><option value=".5">1/8</option><option value=".25">1/16</option><option value="0">关</option></select></label>
+        <button type="button" class="chip-btn" id="arrFollow" aria-pressed="false" title="速度跟随左侧生命节拍（加倍到 56–140 BPM）">跟随<span class="lg">生命节拍</span></button>
+        <button type="button" class="chip-btn" id="arrTyping" aria-pressed="false" title="电脑键盘弹奏（A–K 白键，W E T Y U 黑键，Z / X 移八度，C / V 力度）">⌨<span class="lg"> 键盘弹奏</span></button>
+        <label class="arr-snap"><span class="lg">吸附</span><select id="arrSnap"><option value="4">小节</option><option value="1">拍</option><option value=".5">1/8</option><option value=".25">1/16</option><option value="0">关</option></select></label>
         <label class="arr-zoom" title="水平缩放"><span>−</span><input id="arrZoom" type="range" min="8" max="90" step="1" data-no-num aria-label="水平缩放"><span>＋</span></label>
         <button type="button" class="chip-btn" id="arrUndo" title="撤销（Ctrl+Z）">↶</button><button type="button" class="chip-btn" id="arrRedo" title="重做（Ctrl+Shift+Z）">↷</button>
-        <button type="button" class="chip-btn accent" id="arrDerive" title="由当前画面生成 旋律 / 和声 / 低音 / 节奏 四轨（替换上一次推导的轨道，保留你自建的轨道）">✦ 视觉推导编曲</button>
+        <button type="button" class="chip-btn accent" id="arrDerive" title="由当前画面生成 旋律 / 和声 / 低音 / 节奏 四轨（替换上一次推导的轨道，保留你自建的轨道）">✦ <span class="lg">视觉推导</span>编曲</button>
         <button type="button" class="chip-btn" id="arrLibToggle" aria-pressed="true" title="乐器库">乐器库</button>
-        <details class="menu arr-export" id="stemMenu"><summary class="chip-btn">分轨导出 ⤓</summary><div class="menu-pop glass stem-pop">
+        <details class="menu arr-export" id="stemMenu"><summary class="chip-btn" title="分轨导出">分轨<span class="lg">导出</span> ⤓</summary><div class="menu-pop glass stem-pop">
           <p class="eyebrow">STEMS · 分轨打包</p>
           <div class="seg full" id="stemRange"><button type="button" data-range="cycle" aria-pressed="true">循环区域</button><button type="button" data-range="song" aria-pressed="false">全曲</button><button type="button" data-range="manual" aria-pressed="false">手动停止</button></div>
           <label class="check"><input type="checkbox" id="stemEngine" checked> 视觉推导层（9 轨，实时生成）</label>
@@ -175,13 +175,13 @@ class Arranger {
     apply();
     split.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId);
-      const y0 = e.clientY, h0 = this.p.edCollapsed ? 34 : (this.p.edH || 200), max = host.clientHeight - 150;
+      const y0 = e.clientY, h0 = this.p.edCollapsed ? 34 : #arrEditor.offsetHeight, max = host.clientHeight - 150;
       const move = ev => { this.p.edCollapsed = false; this.p.edH = clamp(h0 + (y0 - ev.clientY), 120, Math.max(140, max)); apply(); if (this.editorTab === 'roll') this.roll.draw(); };
       const up = () => { split.removeEventListener('pointermove', move); split.removeEventListener('pointerup', up); this.save(); this.fpKey = ''; };
       split.addEventListener('pointermove', move); split.addEventListener('pointerup', up);
     });
     split.addEventListener('dblclick', () => { this.p.edCollapsed = !this.p.edCollapsed; apply(); this.save(); });
-    split.addEventListener('keydown', e => { const d = {ArrowUp: 16, ArrowDown: -16}[e.key]; if (!d) return; e.preventDefault(); this.p.edCollapsed = false; this.p.edH = clamp((this.p.edH || 200) + d, 120, 520); apply(); this.save(); });
+    split.addEventListener('keydown', e => { const d = {ArrowUp: 16, ArrowDown: -16}[e.key]; if (!d) return; e.preventDefault(); this.p.edCollapsed = false; this.p.edH = clamp(#arrEditor.offsetHeight + d, 120, 520); apply(); this.save(); });
   }
   toast(m) { const el = $('#toast'); if (!el) return; el.textContent = m; el.classList.add('show'); clearTimeout(this._t); this._t = setTimeout(() => el.classList.remove('show'), 3400); }
   openArrange() { document.body.dataset.deck = 'open'; if (document.body.dataset.view !== 'studio') APP.setView('studio'); APP.production.setModule('arrange'); }
