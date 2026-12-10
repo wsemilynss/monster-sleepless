@@ -274,6 +274,7 @@ function curve(amount) {
   for (let i = 0; i < n; i++) { const x = i * 2 / (n - 1) - 1; c[i] = Math.tanh(x * g) / Math.tanh(g); }
   caches.curve.set(k, c); return c;
 }
+const nyq = ctx => ctx.sampleRate * .45;
 const env = (param, when, peak, a, d, s, r, end) => {
   param.setValueAtTime(0, when); param.linearRampToValueAtTime(peak, when + a);
   param.setTargetAtTime(peak * s, when + a, Math.max(.005, d / 3));
@@ -327,10 +328,10 @@ function playPluck(ctx, out, inst, p, n) {
   const f = midiHz(n.m), [t0, t1] = inst.t60, t60 = lerp(t0, t1, p.decay) * clamp((220 / f) ** .32, .35, 1.8);
   const end = n.when + n.dur, ring = inst.ring * (.4 + p.decay), stop = end + ring * 4 + .1;
   const voice = ctx.createGain(), tone = ctx.createBiquadFilter();
-  tone.type = 'lowpass'; tone.frequency.value = clamp(lerp(1400, 14000, p.bright) * (.55 + n.vel * .5), 600, 18000); tone.Q.value = .4;
+  tone.type = 'lowpass'; tone.frequency.value = clamp(lerp(1400, 14000, p.bright) * (.55 + n.vel * .5), 600, nyq(ctx)); tone.Q.value = .4;
   const bodyOut = peaking(ctx, inst.body, .3 + p.body * .9, tone);
   bodyOut.connect(voice); voice.connect(out);
-  voice.gain.setValueAtTime(p.level * (.25 + n.vel * .75) * .9, n.when);
+  voice.gain.setValueAtTime(p.level * (.25 + n.vel * .75) * .72, n.when);
   voice.gain.setTargetAtTime(0, end, Math.max(.02, ring));
   const sources = [], nodes = [voice, tone, bodyOut];
   const hits = p.tremolo > .05 && n.dur > .22 ? Math.min(48, Math.floor(n.dur * (10 + p.tremolo * 7))) : 1;
@@ -368,7 +369,7 @@ function pianoModes(f) {
 function playModal(ctx, out, inst, p, n) {
   const f = midiHz(n.m), [t0, t1] = inst.t60, T = lerp(t0, t1, p.decay) * clamp((261 / f) ** .3, .4, 2);
   const voice = ctx.createGain(), tone = ctx.createBiquadFilter(), sources = [], nodes = [voice, tone];
-  tone.type = 'lowpass'; tone.frequency.value = clamp(lerp(2000, 16000, p.tone) * (.6 + n.vel * .5), 800, 18000);
+  tone.type = 'lowpass'; tone.frequency.value = clamp(lerp(2000, 16000, p.tone) * (.6 + n.vel * .5), 800, nyq(ctx));
   tone.connect(voice); voice.connect(out);
   voice.gain.value = p.level * (.2 + n.vel * .8) * .5;
   let modes = inst.piano ? pianoModes(f) : inst.modes;
@@ -422,7 +423,7 @@ function playFM(ctx, out, inst, p, n) {
 function playBowed(ctx, out, inst, p, n, x) {
   const f = midiHz(n.m), end = n.when + n.dur, rel = .12 + (1 - p.pressure) * .25, stop = end + rel * 5;
   const voice = ctx.createGain(), hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter(), sources = [], nodes = [voice, hp, lp];
-  hp.type = 'highpass'; hp.frequency.value = inst.hp || 80; lp.type = 'lowpass'; lp.frequency.value = lerp(1800, 9000, p.bright) * (.8 + p.pressure * .4); lp.Q.value = .5;
+  hp.type = 'highpass'; hp.frequency.value = inst.hp || 80; lp.type = 'lowpass'; lp.frequency.value = Math.min(nyq(ctx), lerp(1800, 9000, p.bright) * (.8 + p.pressure * .4)); lp.Q.value = .5;
   const form = peaking(ctx, inst.formants, .6 + p.pressure * .5, hp); form.connect(lp); lp.connect(voice); voice.connect(out); nodes.push(form);
   const att = lerp(.02, .45, p.attack) * (1.2 - p.pressure * .4);
   env(voice.gain, n.when, p.level * (.3 + n.vel * .7) * .34, att, .3, .85, rel, end);
@@ -450,7 +451,7 @@ function playBowed(ctx, out, inst, p, n, x) {
 function playWind(ctx, out, inst, p, n, x) {
   const f = midiHz(n.m), end = n.when + n.dur, rel = .08 + p.attack * .25, stop = end + rel * 5;
   const voice = ctx.createGain(), lp = ctx.createBiquadFilter(), sources = [], nodes = [voice, lp];
-  lp.type = 'lowpass'; lp.frequency.value = clamp(f * lerp(3, 14, p.bright), 600, 16000); lp.Q.value = .4;
+  lp.type = 'lowpass'; lp.frequency.value = clamp(f * lerp(3, 14, p.bright), 600, nyq(ctx)); lp.Q.value = .4;
   let post = lp;
   if (inst.formants) { post = peaking(ctx, inst.formants, 1, lp); nodes.push(post); }
   post.connect(voice); voice.connect(out);
@@ -498,11 +499,11 @@ function playSynth(ctx, out, inst, p, n, x) {
   const f = midiHz(n.m), end = n.when + n.dur;
   const A = .001 + p.atk ** 2 * 2.2, D = .02 + p.dec ** 2 * 2, S = p.sus, R = .02 + p.rel ** 2 * 4, stop = end + R * 1.2 + .05;
   const amp = ctx.createGain(), f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter(), drv = ctx.createWaveShaper(), sources = [], nodes = [amp, f1, f2, drv];
-  const cut = 80 * 2 ** (p.cutoff * 7.6), peak = clamp(cut * (1 + p.envAmt * 10), 60, 18000);
+  const cut = Math.min(nyq(ctx), 80 * 2 ** (p.cutoff * 7.6)), peak = clamp(cut * (1 + p.envAmt * 10), 60, nyq(ctx));
   for (const fl of [f1, f2]) { fl.type = 'lowpass'; fl.Q.value = fl === f1 ? .5 + p.reso * 14 : .7; fl.frequency.setValueAtTime(cut, n.when); fl.frequency.linearRampToValueAtTime(peak, n.when + Math.max(.004, A)); fl.frequency.setTargetAtTime(cut + (peak - cut) * S, n.when + A, Math.max(.01, D / 3)); fl.frequency.setTargetAtTime(cut, end, Math.max(.01, R / 4)); }
   drv.curve = curve(p.drive); drv.oversample = '2x';
   f1.connect(f2); f2.connect(drv); drv.connect(amp); amp.connect(out);
-  env(amp.gain, n.when, p.level * (.3 + n.vel * .7) * .16, A, D, S, R, end);
+  env(amp.gain, n.when, p.level * (.3 + n.vel * .7) * .32, A, D, S, R, end);
   const prev = x.prev != null && p.glide > .02 && x.prevEnd != null && n.when - x.prevEnd < .3 ? midiHz(x.prev) : null;
   const glideT = .01 + p.glide * .35, uni = Math.round(clamp(p.unison, 1, 5)), type = WAVES[Math.round(clamp(p.wave, 0, 3))];
   const drift = (seed) => ((Math.sin(seed * 12.9898 + n.m * 78.233) * 43758.5453) % 1) * p.drift * 14;
