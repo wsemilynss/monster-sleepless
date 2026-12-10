@@ -60,7 +60,7 @@ function coreSvg() {
   return `<svg class="diagram" viewBox="0 0 1000 540" role="img" aria-label="视觉到声音的系统图">
   <defs><marker id="dgArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" class="dg-head"/></marker></defs>
   ${box(16, 50, 176, 300, '视觉对象', 'VISUAL OBJECT')}
-  ${[['形态', '按钮 → 捏捏乐'], ['材质', '透射 · 光泽 · 弹性'], ['色彩', 'OKLCH 明度 · 彩度'], ['光源', '强度 · 色温 · 方位'], ['空间', '位置 · 纵深 · 转动'], ['运动', '速度 · 群体 · 流向']].map(([a, b], i) => line(32, 88 + i * 40, a, b)).join('')}
+  ${[['形态', '按钮 → 捏捏乐'], ['材质', '透射 · 光泽 · 弹性'], ['色彩', 'OKLCH 明度 · 彩度'], ['光源', '强度 · 色温 · 方位'], ['空间', '位置 · 纵深 · 转动'], ['运动', '速度 · 群体 · 流向']].map(([a, b], i) => line(32, 112 + i * 40, a, b)).join('')}
   ${box(226, 50, 168, 300, '识别', '三层同时存在 · 按比例混合')}
   <g class="dg-sub"><rect x="240" y="96" width="140" height="66" rx="10"/><text class="dg-l" x="252" y="118">物体层</text><text class="dg-ls" x="252" y="136">单一紧凑主体</text><text class="dg-live" x="252" y="152" data-live-text="objectness">—</text></g>
   <g class="dg-sub"><rect x="240" y="172" width="140" height="66" rx="10"/><text class="dg-l" x="252" y="194">场景层</text><text class="dg-ls" x="252" y="212">铺满画面的连续景</text><text class="dg-live" x="252" y="228" data-live-text="field">—</text></g>
@@ -72,17 +72,17 @@ function coreSvg() {
   <g class="dg-sub"><rect x="660" y="172" width="150" height="66" rx="10"/><text class="dg-l" x="672" y="194">共鸣体</text><text class="dg-ls" x="672" y="212">模态比 · 阻尼 · 滤波</text><text class="dg-live" x="672" y="228" data-live-text="cutoff">—</text></g>
   <g class="dg-sub"><rect x="660" y="248" width="150" height="66" rx="10"/><text class="dg-l" x="672" y="270">辐射与空间</text><text class="dg-ls" x="672" y="288">距离 · 空气吸收 · 混响</text><text class="dg-live" x="672" y="304" data-live-text="space">—</text></g>
   ${box(858, 50, 126, 300, '分轨', 'TRACKS')}
-  ${['主体音符', '主体声垫', '低频身体', '材料 · 气流', '氛围床', '区域音', '记忆回声', '生命鼓机', '空间返回'].map((t, i) => `<text class="dg-ls" x="872" y="${90 + i * 22}">${t}</text>`).join('')}<text class="dg-l" x="872" y="${90 + 9 * 22 + 4}">+ 乐器轨</text>
+  ${['主体音符', '主体声垫', '低频身体', '材料 · 气流', '氛围床', '区域音', '记忆回声', '生命鼓机', '空间返回'].map((t, i) => `<text class="dg-ls" x="872" y="${112 + i * 22}">${t}</text>`).join('')}<text class="dg-l" x="872" y="${112 + 9 * 22 + 4}">+ 乐器轨</text>
   ${arrow('M192 200 H224')}${arrow('M394 200 H426')}${arrow('M612 200 H644')}${arrow('M824 200 H856')}
   <path class="dg-flow dg-in" d="M520 4 V28" marker-end="url(#dgArrow)"/><text class="dg-ls" x="530" y="18">音色配方偏置 + 设计师偏移（可逐项回到视觉推导）</text>
   ${box(226, 410, 586, 84, '共享生命状态 X(t)', '呼吸 · 弹簧 · 张力 · 生长 · 记忆 —— 画面与声音读同一组数')}
   <text class="dg-live big" x="604" y="452" data-live-text="spring">—</text><text class="dg-live" x="604" y="474" data-live-text="breath">—</text>
   ${box(16, 410, 176, 84, '交互输入', '捏 · 移 · 转 · 光 · 滚轮')}
   ${arrow('M192 452 H224', 'dg-in')}
-  ${arrow('M300 410 C300 380 120 390 104 352', 'dg-state')}<text class="dg-ls" x="150" y="384">同一帧形变</text>
+  ${arrow('M300 410 C300 384 150 386 104 352', 'dg-state')}<text class="dg-ls" x="36" y="400">同一帧形变</text>
   ${arrow('M740 410 C740 380 740 370 735 352', 'dg-state')}<text class="dg-ls" x="748" y="392">τ 14–40 ms 跟随</text>
-  ${arrow('M920 350 C920 520 990 525 930 525 C600 528 140 530 100 352', 'dg-back')}
-  <text class="dg-ls dg-back-t" x="420" y="524">声音 → 画面：频谱光环用主体色谱着色 · 乐器轨音符成为涟漪与弹动</text>
+  ${arrow('M920 350 V512 H8 V214 H14', 'dg-back')}
+  <text class="dg-ls dg-back-t" x="230" y="530">声音 → 画面：频谱光环用主体色谱着色 · 乐器轨音符成为涟漪与弹动</text>
   </svg>`;
 }
 /* ---------- 图 2：第一轮识别时间线 ---------- */
