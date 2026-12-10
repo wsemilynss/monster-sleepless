@@ -17,7 +17,7 @@ const SL = window.SL, APP = window.SoundLab;
 if (!APP) return;
 const {clamp, lerp, escapeHtml} = SL;
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const ASSET_ID = 'reference', SR = 22050, MAX_SEC = 180;
+const ASSET_ID = 'reference', SR = 22050, MAX_SEC = 300;
 const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
 const fmtT = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -174,9 +174,9 @@ function runWorker(x, onProgress, opts) {
     w.postMessage({x, sr: SR, opts}, [x.buffer]);
   });
 }
-async function monoAt(buffer, seconds = MAX_SEC) {
-  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, len = Math.max(1, Math.floor(Math.min(buffer.duration, seconds) * SR)), ctx = new OAC(1, len, SR), src = ctx.createBufferSource();
-  src.buffer = buffer; src.connect(ctx.destination); src.start(); const out = await ctx.startRendering(); return out.getChannelData(0).slice();
+async function monoAt(buffer, seconds = MAX_SEC, start = 0) {
+  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, len = Math.max(1, Math.floor(Math.min(buffer.duration - start, seconds) * SR)), ctx = new OAC(1, len, SR), src = ctx.createBufferSource();
+  src.buffer = buffer; src.connect(ctx.destination); src.start(0, start); const out = await ctx.startRendering(); return out.getChannelData(0).slice();
 }
 function stereoWidth(buffer) {
   if (buffer.numberOfChannels < 2) return 0;
@@ -379,13 +379,15 @@ class Reference {
     try {
       await this.ensureBanks();
       const secs = Math.min(20, this.res.duration), INS = SL.Instruments, bps = this.sim.bpm / 60, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      /* 比较窗口：原声中最响的 20 秒（避免拿前奏的静音做比较） */
+      let w0 = 0; { const cv = this.res.curve || [], per = cv.length / this.res.duration, win = Math.max(1, Math.round(secs * per)); let best = -1; for (let i = 0; i + win <= cv.length; i += Math.max(1, Math.round(per))) { let s = 0; for (let j = i; j < i + win; j++) s += cv[j] * cv[j]; if (s > best) { best = s; w0 = i / per; } } w0 = Math.max(0, Math.min(w0, this.res.duration - secs)); }
       const renderSim = async eq => {
         const ctx = new OAC(1, Math.floor(secs * SR), SR), out = ctx.createGain(); out.gain.value = 1; out.connect(ctx.destination);
         let head = out; if (eq) { const chain = eq.map(([f, g], i, a) => { const b = ctx.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === a.length - 1 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = g; return b; }); for (let i = 0; i < chain.length - 1; i++) chain[i].connect(chain[i + 1]); chain[chain.length - 1].connect(out); head = chain[0]; }
-        for (const t of this.sim.tracks) { if (t.mute) continue; for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps; if (at < -.1 || at > secs) continue; INS.play(ctx, head, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: Math.max(0, at), dur: n.d / bps, vel: n.v, k: n.k}, {profile: t.profile}); } }
+        for (const t of this.sim.tracks) { if (t.mute) continue; for (const n of t.notes) { const at = (n.t - this.sim.offsetBeats) / bps - w0; if (at < -.5 || at > secs) continue; INS.play(ctx, head, t.inst, {...INS.BY_ID[t.inst].p, ...t.params}, {m: n.m, when: Math.max(0, at), dur: n.d / bps, vel: n.v, k: n.k}, {profile: t.profile}); } }
         return runWorker((await ctx.startRendering()).getChannelData(0).slice(), null, {bands: true});
       };
-      const ref = await runWorker(await monoAt(this.clip.buffer, secs), null, {bands: true});
+      const ref = await runWorker(await monoAt(this.clip.buffer, secs, w0), null, {bands: true});
       const cos = (a, b) => { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < a.length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; } return ab / Math.sqrt(aa * bb + 1e-12); };
       const diffs = sim => ref.timbre.env.bands.map((v, i) => Math.max(-60, v) - Math.max(-60, sim.timbre.env.bands[i]));
       const score = sim => { const d = diffs(sim), envDiff = Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length);
@@ -410,7 +412,7 @@ class Reference {
         after = score(sim);
         this.sim.eq = this.eq; APP.arranger?.setGroupEq('ref', this.eq);
       }
-      this.similarity = {...(after || before), before: after ? before : null, eq: this.eq, seconds: secs, at: new Date().toISOString()};
+      this.similarity = {...(after || before), before: after ? before : null, eq: this.eq, seconds: secs, from: w0, at: new Date().toISOString()};
       this.persist(); if (!quiet) APP.toast(after ? `相似度已评估 · 频谱匹配 EQ 后音色包络 ${Math.round(before.timbre * 100)}% → ${Math.round(after.timbre * 100)}%` : '相似度已评估');
     } catch (err) { console.warn(err); if (!quiet) APP.toast(`相似度评估失败：${err.message || err}`); }
     this.evaluating = false; this.render();
@@ -439,7 +441,7 @@ class Reference {
     const s = this.similarity;
     $('#refSimilarity').innerHTML = s ? [['和声', s.harmony], ['旋律音级', s.melody], ['频谱图', s.spectro ?? s.timbre, s.lsd != null ? `${Math.round((s.spectro ?? 0) * 100)}% · ${s.lsd.toFixed(1)} dB` : null], ['音色包络', s.timbre, s.before ? `${Math.round(s.before.timbre * 100)}→${Math.round(s.timbre * 100)}%` : null], ['节奏密度', s.rhythm], ['亮度', s.brightness]].map(([n, v, t]) => `<div class="recog-row"><span>${n}</span><i style="--v:${Math.round(v * 100)}%"></i><b>${t || `${Math.round(v * 100)}%`}</b></div>`).join('')
       + (s.eq ? `<div class="ref-eq" title="频谱匹配 EQ：按参考与模拟的长时频谱包络差自动求出，已加在每条模拟轨上">${s.eq.map(([f, g]) => `<i><b style="top:${(g >= 0 ? 50 - g * 3 : 50).toFixed(1)}%;height:${(Math.abs(g) * 3 + 2).toFixed(1)}%" title="${f} Hz ${g >= 0 ? '+' : ''}${g} dB"></b><small>${f >= 1000 ? `${f / 1000}k` : f}</small></i>`).join('')}</div>` : '')
-      + `<p class="note">模拟分轨前 ${Math.round(s.seconds)} 秒离线渲染后与原声逐项比较${s.eq ? '；音色已用 9 段频谱匹配 EQ 校正' : ''}。分项独立，不合成总分。</p>` : '<p class="note">识别后自动评估模拟与原声的接近程度。</p>';
+      + `<p class="note">模拟分轨 ${Math.round(s.from || 0)}–${Math.round((s.from || 0) + s.seconds)} 秒（原声最响的一段）离线渲染后与原声逐项比较${s.eq ? '；音色已用 9 段频谱匹配 EQ 校正' : ''}。分项独立，不合成总分。</p>` : '<p class="note">识别后自动评估模拟与原声的接近程度。</p>';
     this.renderApplied();
     if (r.truncated) $('#refMeta').textContent += ` · 只分析前 ${MAX_SEC} 秒`;
   }

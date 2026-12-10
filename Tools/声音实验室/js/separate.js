@@ -12,7 +12,7 @@
 (() => {
 'use strict';
 const SL = window.SL;
-const MAX_SEC = 150;
+const MAX_SEC = 300;
 
 const WORKER = String.raw`
 const tabs = {};
@@ -176,38 +176,46 @@ self.onmessage = e => {
       if (i % 8 === 0) prog(.44 + .14 * i / bas.length);
     });
     /* 3 和声：减去旋律与低音，再用和弦音级掩模 */
-    const ex = melItems.concat(basItems), padItems = [], segs = res.chords.filter(c => c.t < maxT).map(c => c.root >= 0 ? c : {...c, root: 0, q: ''});
+    const ex = melItems.concat(basItems), padItems = [], segs = [];
+    for (const c0 of res.chords) { const c = c0.root >= 0 ? c0 : {...c0, root: 0, q: ''}; for (let t = c.t; t < c.t + c.d - .3 && t < maxT; t += 8) segs.push({t, d: Math.min(8, c.t + c.d - t), root: c.root, q: c.q}); }
     segs.forEach((c, i) => {
-      const pre = .05, a = Math.max(0, Math.round((c.t - pre) * sr)), d = Math.min(c.d, 10), b = Math.min(L.length, Math.round((c.t + d + .05) * sr)); if (b - a < 4096) return;
+      const pre = .05, a = Math.max(0, Math.round((c.t - pre) * sr)), d = c.d, b = Math.min(L.length, Math.round((c.t + d + .05) * sr)); if (b - a < 4096) return;
+      let e = 0, cnt = 0; for (let j = a; j < b; j += 16) { const m = (L[j] + R[j]) * .5; e += m * m; cnt++; } if (Math.sqrt(e / Math.max(1, cnt)) < 2e-4) return;
       const subs = ex.filter(it => it.s < b && it.s + it.L.length > a), y = pad(L, R, sr, a, b - a, c.root, c.q, subs);
       padItems.push({s: a, t: c.t, pre: c.t - a / sr, dur: d, m: 48 + c.root, mi: 48 + c.root, v: .6, L: y.L, R: y.R, q: c.q});
       if (i % 4 === 0) prog(.58 + .3 * i / segs.length);
     });
-    /* 4 打击：最干净的击点作为分层采样，其余击点指派到最近的采样 */
-    const drums = res.drums.filter(d => d.t < maxT - .4), cls = m => m <= 37 ? 0 : m <= 41 ? 1 : 2, LEN = [.36, .3, .13];
-    const mid = new Float32Array(L.length); for (let i = 0; i < mid.length; i++) mid[i] = (L[i] + R[i]) * .5;
+    /* 4 打击：先用分频段的瞬态对比验证每个击点（把调性起音等误检剔除），再挑最干净的击点做分层采样，并按真实响度标定每次击点的力度 */
+    const cls = m => m <= 37 ? 0 : m <= 41 ? 1 : 2, LEN = [.36, .3, .13], CM = [36, 38, 42];
+    /* 击点验证只在击点附近局部滤波（kick：<180 Hz；snare：1.2–6 kHz；hat：>7 kHz），不分配整首歌长度的滤波信号 */
+    const onep = (x, fc) => { const y = new Float32Array(x.length), k = 1 - Math.exp(-2 * Math.PI * fc / sr); let s = 0; for (let i = 0; i < x.length; i++) { s += k * (x[i] - s); y[i] = s; } return y; };
+    const bandPE = (c, s0) => {
+      const a = Math.max(0, s0 - Math.round(.12 * sr)), b = Math.min(L.length, s0 + Math.round(.05 * sr)), x = new Float32Array(b - a); for (let i = 0; i < x.length; i++) x[i] = (L[a + i] + R[a + i]) * .5;
+      let sig; if (c === 0) sig = onep(onep(x, 180), 180); else if (c === 1) { const p = onep(x, 1200), q = onep(x, 6000); sig = q.map((v, i) => v - p[i]); } else { const h = onep(x, 7000); sig = x.map((v, i) => v - h[i]); }
+      const o = s0 - a; return [rms(sig, o, o + Math.round(.03 * sr)), rms(sig, o - Math.round(.07 * sr), o - Math.round(.008 * sr))];
+    };
+    const drums = res.drums.filter(d => d.t < maxT - .4).map(d => {
+      const c = cls(d.m), [po, pr] = bandPE(c, Math.round(d.t * sr)); return {...d, c, po, pr, ratio: po / (pr + 1e-6)};
+    }).filter(d => d.ratio > 2.2 && d.po > 8e-4);
     const kit = [];
     for (let c = 0; c < 3; c++) {
-      const hs = drums.filter(d => cls(d.m) === c).map(d => {
-        const s0 = Math.round(d.t * sr), pre = rms(mid, s0 - Math.round(.09 * sr), s0 - Math.round(.012 * sr)), post = rms(mid, s0, s0 + Math.round(.05 * sr));
-        return {d, iso: post / (pre + post + 1e-9), post};
-      }).filter(h => h.post > 1e-4).sort((a, b) => a.d.v - b.d.v);
+      const hs = drums.filter(d => d.c === c).map(d => ({d, iso: d.po / (d.pr + d.po + 1e-9), post: d.po})).sort((a, b) => a.post - b.post);
       if (!hs.length) continue;
       for (let layer = 0; layer < 3; layer++) {
         const grp = hs.slice(Math.floor(layer * hs.length / 3), Math.floor((layer + 1) * hs.length / 3)).sort((a, b) => b.iso - a.iso).slice(0, 2);
         for (const h of grp) {
           const pre = .006, a = Math.max(0, Math.round((h.d.t - pre) * sr)), n = Math.min(L.length - a, Math.round(LEN[c] * sr)); if (n < 512) continue;
-          const y = hit(L, R, sr, a, n); kit.push({cls: c, layer, t: h.d.t, pre: h.d.t - a / sr, dur: LEN[c], m: [36, 38, 42][c], mi: [36, 38, 42][c], v: h.d.v, L: y.L, R: y.R});
+          const y = hit(L, R, sr, a, n); kit.push({cls: c, layer, t: h.d.t, pre: h.d.t - a / sr, dur: LEN[c], m: CM[c], mi: CM[c], v: .5, amp: h.post, L: y.L, R: y.R});
         }
       }
     }
     prog(.96);
     const hitsOut = drums.map(d => {
-      const c = cls(d.m), cand = kit.map((k, i) => ({k, i})).filter(x => x.k.cls === c);
+      const cand = kit.map((k, i) => ({k, i})).filter(x => x.k.cls === d.c);
       if (!cand.length) return null;
-      cand.sort((a, b) => Math.abs(a.k.v - d.v) - Math.abs(b.k.v - d.v));
-      const top = cand.slice(0, 2), pick = top[(Math.round(d.t * 1000)) % top.length];
-      return {t: d.t, m: d.m, v: d.v, k: pick.i};
+      cand.sort((a, b) => Math.abs(Math.log(a.k.amp / d.po)) - Math.abs(Math.log(b.k.amp / d.po)));
+      const top = cand.slice(0, 2), pick = top[(Math.round(d.t * 1000)) % top.length], g = d.po / pick.k.amp;
+      return {t: d.t, m: CM[d.c], v: Math.min(1, Math.max(.03, .5 * Math.pow(g, 1.25))), k: pick.i};
     }).filter(Boolean);
     const strip = it => ({t: it.t, pre: it.pre, dur: it.dur, m: it.m, mi: it.mi, v: it.v, cls: it.cls, q: it.q, L: it.L, R: it.R});
     const out = {melody: melItems.map(strip), bass: basItems.map(strip), pad: padItems.map(strip), drums: kit.map(strip), hits: hitsOut, sr};
