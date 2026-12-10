@@ -44,12 +44,14 @@ class FeatureAnalyser {
 
 /* PCM 抽头：录制 WAV 时把主输出逐块复制出来（AudioWorklet，旧浏览器回退 ScriptProcessor） */
 const TAP_WORKLET = `class Tap extends AudioWorkletProcessor{constructor(){super();this.on=false;this.port.onmessage=e=>{this.on=!!e.data.on}}process(inputs){const i=inputs[0];if(this.on&&i&&i.length){const l=i[0],r=i[1]||i[0];this.port.postMessage([l.slice(0),r.slice(0)])}return true}}registerProcessor('sl-tap',Tap);`;
+const STEM_WORKLET = `class Stems extends AudioWorkletProcessor{constructor(o){super();this.n=o.processorOptions.n;this.on=false;this.size=2048;this.alloc();this.port.onmessage=e=>{if('on' in e.data)this.on=!!e.data.on;if(e.data.flush){this.flush();this.port.postMessage({done:true})}}}alloc(){this.buf=[];for(let i=0;i<this.n;i++)this.buf.push([new Float32Array(this.size),new Float32Array(this.size)]);this.pos=0}flush(){if(!this.pos)return;const out=this.buf.map(([l,r])=>[l.slice(0,this.pos),r.slice(0,this.pos)]);this.port.postMessage({blocks:out});this.alloc()}process(inputs){if(!this.on)return true;let len=128;for(let i=0;i<this.n;i++){const inp=inputs[i]||[];if(inp[0]){len=inp[0].length;break}}for(let i=0;i<this.n;i++){const inp=inputs[i]||[],b=this.buf[i],l=inp[0],r=inp[1]||inp[0];if(l){b[0].set(l,this.pos);b[1].set(r,this.pos)}else{b[0].fill(0,this.pos,this.pos+len);b[1].fill(0,this.pos,this.pos+len)}}this.pos+=len;if(this.pos>=this.size){const out=this.buf;this.port.postMessage({blocks:out},out.flatMap(x=>[x[0].buffer,x[1].buffer]));this.alloc()}return true}}registerProcessor('sl-stems',Stems);`;
+const EVENT_STRIP = kind => kind === 'recall' ? 'memory' : kind === 'field' ? 'field' : 'voice';
 
 class AudioEngine {
   constructor(config) {
     this.config = config; this.ctx = null; this.muted = true; this.features = new FeatureAnalyser(); this.origin = 0; this.clockMode = 'fallback';
     this.mediaStream = null; this.mediaElement = null; this.mediaSource = null; this.objectUrl = null; this.activeSource = 'synth'; this.voices = [];
-    this.activeOneShots = 0; this.lastDrive = -1; this.lastImpulseSize = -1; this.capture = null; this.lastSound = null;
+    this.activeOneShots = 0; this.lastDrive = -1; this.lastImpulseSize = -1; this.capture = null; this.lastSound = null; this.strips = {}; this.stemCap = null;
   }
   get ready() { return !!this.ctx; }
   get audible() { return !!this.ctx && !this.muted && this.config.condition !== 'visual' && this.ctx.state === 'running'; }
@@ -72,35 +74,49 @@ class AudioEngine {
     /* 温润房间混响：时间越久越暗的尾音，尺寸来自「空间」 */
     this.reverbPre = c.createDelay(.2); this.reverbPre.delayTime.value = .018;
     this.reverb = c.createConvolver(); this.lastImpulseSize = this.config.space.roomSize; this.reverb.buffer = this.makeImpulse(this.lastImpulseSize);
-    this.reverbGain = c.createGain(); this.reverbGain.gain.value = .1; this.reverbPre.connect(this.reverb); this.reverb.connect(this.reverbGain); this.reverbGain.connect(this.preMaster);
+    this.reverbGain = c.createGain(); this.reverbGain.gain.value = .1; this.reverbPre.connect(this.reverb); this.reverb.connect(this.reverbGain); this.reverbGain.connect(this.port('fx', this.preMaster));
     this.delay = c.createDelay(1.5); this.delay.delayTime.value = .31; this.feedback = c.createGain(); this.feedback.gain.value = .26; this.delayTone = c.createBiquadFilter(); this.delayTone.type = 'lowpass'; this.delayTone.frequency.value = 2600;
     this.delayGain = c.createGain(); this.delayGain.gain.value = .08;
-    this.delay.connect(this.delayTone); this.delayTone.connect(this.feedback); this.feedback.connect(this.delay); this.delayTone.connect(this.delayGain); this.delayGain.connect(this.preMaster);
-    this.earlyDelay = c.createDelay(.3); this.earlyDelay.delayTime.value = .07; this.earlyGain = c.createGain(); this.earlyGain.gain.value = 0; this.earlyDelay.connect(this.earlyGain); this.earlyGain.connect(this.preMaster);
+    this.delay.connect(this.delayTone); this.delayTone.connect(this.feedback); this.feedback.connect(this.delay); this.delayTone.connect(this.delayGain); this.delayGain.connect(this.port('fx', this.preMaster));
+    this.earlyDelay = c.createDelay(.3); this.earlyDelay.delayTime.value = .07; this.earlyGain = c.createGain(); this.earlyGain.gain.value = 0; this.earlyDelay.connect(this.earlyGain); this.earlyGain.connect(this.port('fx', this.preMaster));
     /* 主体声音总线：持续的声垫与触达事件共用同一个空间位置——拖动、推远、转动时，正在发声的声音会一起移动 */
     this.objectBus = c.createGain(); this.airAbsorb = c.createBiquadFilter(); this.airAbsorb.type = 'lowpass'; this.airAbsorb.frequency.value = 16000; this.airAbsorb.Q.value = .5;
     this.objectPanner = this.makePanner(); this.objectDirect = c.createGain(); this.objectSend = c.createGain(); this.objectSend.gain.value = .2;
     this.objectBus.connect(this.airAbsorb); this.airAbsorb.connect(this.objectPanner); this.objectPanner.connect(this.objectDirect); this.objectDirect.connect(this.preMaster);
     this.airAbsorb.connect(this.objectSend); this.objectSend.connect(this.reverbPre); this.objectPanner.connect(this.earlyDelay);
+    /* 声垫：两级滤波（12 / 24 dB）→ LFO 颤音门 → LFO 声像 → 增益；合唱效果并联在增益之后 */
     this.padFilter = c.createBiquadFilter(); this.padFilter.type = this.config.synth.filterType; this.padFilter.Q.value = this.config.synth.resonance;
-    this.padGain = c.createGain(); this.padGain.gain.value = .0001; this.padFilter.connect(this.padGain); this.padGain.connect(this.objectBus);
+    this.padFilter2 = c.createBiquadFilter(); this.padFilter2.type = 'allpass'; this.padFilter2.Q.value = .7;
+    this.padTrem = c.createGain(); this.padPan = c.createStereoPanner();
+    this.padGain = c.createGain(); this.padGain.gain.value = .0001; this.padFilter.connect(this.padFilter2); this.padFilter2.connect(this.padTrem); this.padTrem.connect(this.padPan); this.padPan.connect(this.padGain);
+    const padPort = this.port('pad', this.objectBus); this.padGain.connect(padPort);
+    this.chorusWet = c.createGain(); this.chorusWet.gain.value = 0; this.chorusWet.connect(padPort);
+    this.chorus = [[.012, .31, -.7], [.019, .47, .7]].map(([base, rate, side]) => {
+      const d = c.createDelay(.05), l = c.createOscillator(), lg = c.createGain(), pn = c.createStereoPanner();
+      d.delayTime.value = base; l.frequency.value = rate; lg.gain.value = .0025; pn.pan.value = side;
+      l.connect(lg); lg.connect(d.delayTime); this.padGain.connect(d); d.connect(pn); pn.connect(this.chorusWet); l.start(); return {d, lg};
+    });
+    this.lfo = c.createOscillator(); this.lfo.frequency.value = .35; this.lfo.start();
+    this.lfoPitch = c.createGain(); this.lfoFilter = c.createGain(); this.lfoAmp = c.createGain(); this.lfoPanG = c.createGain();
+    for (const g of [this.lfoPitch, this.lfoFilter, this.lfoAmp, this.lfoPanG]) { g.gain.value = 0; this.lfo.connect(g); }
+    this.lfoFilter.connect(this.padFilter.detune); this.lfoFilter.connect(this.padFilter2.detune); this.lfoAmp.connect(this.padTrem.gain); this.lfoPanG.connect(this.padPan.pan);
     for (let i = 0; i < 6; i++) {
       const osc = c.createOscillator(), gain = c.createGain(), pan = c.createStereoPanner();
       osc.type = 'sine'; osc.frequency.value = midiHz(this.config.rootMidi + i * 3); gain.gain.value = .0001;
-      osc.connect(gain); gain.connect(pan); pan.connect(this.padFilter); osc.start(); this.voices.push({osc, gain, pan});
+      osc.connect(gain); gain.connect(pan); pan.connect(this.padFilter); this.lfoPitch.connect(osc.detune); osc.start(); this.voices.push({osc, gain, pan});
     }
     this.sub = c.createOscillator(); this.subGain = c.createGain(); this.sub.type = 'sine'; this.sub.frequency.value = midiHz(this.config.rootMidi - 12); this.subGain.gain.value = .0001;
-    this.sub.connect(this.subGain); this.subGain.connect(this.objectBus); this.sub.start();
+    this.sub.connect(this.subGain); this.subGain.connect(this.port('sub', this.objectBus)); this.sub.start();
     this.noiseBuffer = this.makeNoise(2.4); this.noise = c.createBufferSource(); this.noise.buffer = this.noiseBuffer; this.noise.loop = true;
     this.noiseFilter = c.createBiquadFilter(); this.noiseFilter.type = 'bandpass'; this.noiseFilter.Q.value = .6; this.noiseGain = c.createGain(); this.noiseGain.gain.value = .0001;
-    this.noise.connect(this.noiseFilter); this.noiseFilter.connect(this.noiseGain); this.noiseGain.connect(this.objectBus); this.noise.start();
+    this.noise.connect(this.noiseFilter); this.noiseFilter.connect(this.noiseGain); this.noiseGain.connect(this.port('texture', this.objectBus)); this.noise.start();
     /* 运动气流：主体被拖动 / 推远时出现的柔和风声，速度越快越亮 */
     this.whoosh = c.createBufferSource(); this.whoosh.buffer = this.noiseBuffer; this.whoosh.loop = true; this.whoosh.playbackRate.value = 1.13;
     this.whooshFilter = c.createBiquadFilter(); this.whooshFilter.type = 'bandpass'; this.whooshFilter.Q.value = 1.4; this.whooshGain = c.createGain(); this.whooshGain.gain.value = .0001;
-    this.whoosh.connect(this.whooshFilter); this.whooshFilter.connect(this.whooshGain); this.whooshGain.connect(this.objectBus); this.whoosh.start();
+    this.whoosh.connect(this.whooshFilter); this.whooshFilter.connect(this.whooshGain); this.whooshGain.connect(this.port('texture', this.objectBus)); this.whoosh.start();
     /* 氛围床：调式持续音 + 风 + 叶声。场景感越强越显，风的声像随画面流向移动 */
     this.ambBus = c.createGain(); this.ambBus.gain.value = .0001; this.ambSend = c.createGain(); this.ambSend.gain.value = .5;
-    this.ambBus.connect(this.preMaster); this.ambBus.connect(this.ambSend); this.ambSend.connect(this.reverbPre);
+    const ambPort = this.port('ambience', this.preMaster); this.ambBus.connect(ambPort); ambPort.connect(this.ambSend); this.ambSend.connect(this.reverbPre);
     this.ambFilter = c.createBiquadFilter(); this.ambFilter.type = 'lowpass'; this.ambFilter.frequency.value = 900; this.ambFilter.Q.value = .4; this.ambFilter.connect(this.ambBus);
     this.ambDrone = [0, 1, 2, 3].map(i => {
       const o = c.createOscillator(), g = c.createGain(), pn = c.createStereoPanner();
@@ -135,6 +151,68 @@ class AudioEngine {
   }
   startCapture() { this.capture = {chunks: [], frames: 0, push(block) { this.chunks.push(block); this.frames += block[0].length; }}; if (this.tapMode === 'worklet') this.tapNode.port.postMessage({on: true}); }
   stopCapture() { const cap = this.capture; this.capture = null; if (this.tapMode === 'worklet') this.tapNode?.port.postMessage({on: false}); return cap; }
+  /* ---------- 调音台：每个视觉推导层 / 乐器轨 = 一条通道 ----------
+     port(id, dest)：通道在某个去向上的推子增益；tap = true 时同时汇入该通道的电平表与分轨录音抽头。
+     发送（混响 / 延迟）用 tap = false，避免把效果返回重复计入干声分轨。 */
+  strip(id) {
+    let s = this.strips[id]; if (s) return s;
+    const c = this.ctx, sum = c.createGain(), meter = c.createAnalyser(); meter.fftSize = 512; meter.smoothingTimeConstant = .4; sum.connect(meter);
+    s = this.strips[id] = {id, level: 1, sum, meter, ports: new Map(), gains: [], buf: new Float32Array(512), peak: 0};
+    return s;
+  }
+  port(id, dest, tap = true) {
+    const s = this.strip(id); let m = s.ports.get(dest); if (!m) s.ports.set(dest, m = {});
+    const k = tap ? 'tap' : 'send'; if (m[k]) return m[k];
+    const g = m[k] = this.ctx.createGain(); g.gain.value = s.level; g.connect(dest); if (tap) g.connect(s.sum);
+    s.gains.push(g); return g;
+  }
+  setStrip(id, level, tau = .02) {
+    const s = this.strips[id]; if (!s || !this.ctx) return; s.level = level;
+    for (const g of s.gains) g.gain.setTargetAtTime(level, this.ctx.currentTime, tau);
+  }
+  stripLevel(id) {
+    const s = this.strips[id]; if (!s) return 0;
+    s.meter.getFloatTimeDomainData(s.buf); let sum = 0, pk = 0;
+    for (let i = 0; i < s.buf.length; i++) { const v = s.buf[i]; sum += v * v; if (Math.abs(v) > pk) pk = Math.abs(v); }
+    s.peak = Math.max(pk, s.peak * .92);
+    return Math.sqrt(sum / s.buf.length);
+  }
+  /* 乐器轨：输入 → 声像 → 推子（干声）＋ 混响发送 */
+  trackStrip(id) {
+    const s = this.strip(id); if (s.input) return s;
+    const c = this.ctx; s.input = c.createGain(); s.pan = c.createStereoPanner(); s.send = c.createGain(); s.send.gain.value = .2;
+    s.input.connect(s.pan); s.pan.connect(this.port(id, this.preMaster)); s.pan.connect(s.send); s.send.connect(this.port(id, this.reverbPre, false));
+    return s;
+  }
+  removeStrip(id) {
+    const s = this.strips[id]; if (!s) return;
+    for (const n of [s.input, s.pan, s.send, s.sum, ...s.gains]) { try { n?.disconnect(); } catch {} }
+    delete this.strips[id];
+  }
+  /* 分轨录音：一个多输入 AudioWorklet 同时抽取总线与各通道，按 2048 帧打包传回 */
+  async startStems(ids) {
+    const c = this.ctx; if (!c) throw new Error('请先开启声音');
+    if (!c.audioWorklet) throw new Error('当前浏览器不支持 AudioWorklet，无法分轨录音');
+    if (!this.stemReady) { const url = URL.createObjectURL(new Blob([STEM_WORKLET], {type: 'text/javascript'})); await c.audioWorklet.addModule(url); URL.revokeObjectURL(url); this.stemReady = true; }
+    if (this.stemCap) await this.stopStems();
+    const list = ['mix', ...ids.filter(id => this.strips[id])], n = list.length;
+    const node = new AudioWorkletNode(c, 'sl-stems', {numberOfInputs: n, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', processorOptions: {n}});
+    const cap = {list, chunks: list.map(() => []), frames: 0, sampleRate: c.sampleRate, startedAt: c.currentTime};
+    node.port.onmessage = e => {
+      if (e.data.blocks) { e.data.blocks.forEach((b, i) => cap.chunks[i].push(b)); cap.frames += e.data.blocks[0][0].length; }
+      if (e.data.done) cap.resolve?.();
+    };
+    this.compressor.connect(node, 0, 0); list.slice(1).forEach((id, i) => this.strips[id].sum.connect(node, 0, i + 1));
+    node.port.postMessage({on: true}); this.stemCap = {node, cap}; return cap;
+  }
+  async stopStems() {
+    const st = this.stemCap; if (!st) return null; this.stemCap = null;
+    const done = new Promise(r => { st.cap.resolve = r; setTimeout(r, 800); });
+    st.node.port.postMessage({on: false, flush: true}); await done;
+    try { this.compressor.disconnect(st.node); } catch {}
+    for (const id of st.cap.list.slice(1)) { try { this.strips[id]?.sum.disconnect(st.node); } catch {} }
+    return st.cap;
+  }
   makePanner() {
     const c = this.ctx, node = c.createPanner(); node.panningModel = 'HRTF'; node.distanceModel = 'inverse'; node.refDistance = 1; node.maxDistance = 30; node.rolloffFactor = .8;
     if (node.positionX) {node.positionX.value = 0; node.positionY.value = 0; node.positionZ.value = -1;} else node.setPosition(0, 0, -1);
@@ -217,12 +295,22 @@ class AudioEngine {
     set(this.bodyShelf.gain, sound.bodyDb, .08); set(this.airShelf.gain, sound.airDb, .08);
     const activeGain = this.config.condition === 'onset' ? .16 : .46, breathLevel = this.config.condition === 'onset' ? .5 : state.breath;
     set(this.padGain.gain, Math.max(.0001, activeGain * (.32 + breathLevel * .45) * sound.gain * p.harmonic * (.6 + f.body * .5) * (1 - sound.field * .55)), .12);
-    this.padFilter.type = p.filterType; set(this.padFilter.frequency, clamp(sound.cutoffHz * .85, 120, 12000), .03); set(this.padFilter.Q, sound.resonance, .06);
-    const bend = sound.pitchBendCents;
+    const key = clamp((sound.rootHz / 261.6) ** (p.keyTrack ?? 0), .35, 2.8);
+    this.padFilter.type = p.filterType; set(this.padFilter.frequency, clamp(sound.cutoffHz * .85 * key, 120, 12000), .03); set(this.padFilter.Q, sound.resonance, .06);
+    const slope24 = p.filterSlope === '24'; this.padFilter2.type = slope24 ? p.filterType : 'allpass'; set(this.padFilter2.frequency, clamp(sound.cutoffHz * .85 * key, 120, 12000), .03);
+    /* LFO：速率可自由，也可锁定到画面的呼吸或弹簧频率——同一个时钟同时驱动画面与声音 */
+    const lfoHz = p.lfoSync === 'breath' ? Math.max(.03, (this.config.bpm || 12) / 60) : p.lfoSync === 'spring' ? sound.wobbleHz : p.lfoRate ?? .35;
+    set(this.lfo.frequency, clamp(lfoHz, .02, 20), .1); if (this.lfo.type !== (p.lfoShape || 'sine')) this.lfo.type = p.lfoShape || 'sine';
+    const depth = p.lfoDepth ?? 0, tgt = p.lfoTarget || 'filter';
+    set(this.lfoPitch.gain, tgt === 'pitch' ? depth * 60 : 0, .05); set(this.lfoFilter.gain, tgt === 'filter' ? depth * 2400 : 0, .05);
+    set(this.lfoAmp.gain, tgt === 'amp' ? depth * .5 : 0, .05); set(this.padTrem.gain, tgt === 'amp' ? 1 - depth * .5 : 1, .05); set(this.lfoPanG.gain, tgt === 'pan' ? depth * .9 : 0, .05);
+    set(this.chorusWet.gain, (p.chorus ?? 0) * .75, .1); for (const ch of this.chorus) set(ch.lg.gain, .0008 + (p.chorus ?? 0) * .0035, .1);
+    const bend = sound.pitchBendCents, glideTau = Math.max(.012, (p.glide ?? .12) / 3), t = engine.time, drift = (p.drift ?? 0) * 9;
     for (let i = 0; i < this.voices.length; i++) {
       const v = this.voices[i], active = i < sound.chord.length, freq = sound.chord[Math.min(i, sound.chord.length - 1)] || sound.rootHz;
-      set(v.osc.frequency, freq * (this.config.musicMode === 'atonal' && i === sound.chord.length - 1 ? 1.006 : 1), .12);
-      set(v.osc.detune, (i % 2 ? 1 : -.4) * p.detune * (.4 + f.width) + bend * (1 - i * .06), .014);
+      set(v.osc.frequency, freq * (this.config.musicMode === 'atonal' && i === sound.chord.length - 1 ? 1.006 : 1), glideTau);
+      const wander = drift * (Math.sin(t * (.11 + i * .037) + i * 1.7) * .7 + Math.sin(t * (.31 + i * .05) + i * 4.1) * .3);
+      set(v.osc.detune, (i % 2 ? 1 : -.4) * p.detune * (.4 + f.width) + bend * (1 - i * .06) + wander, .014);
       set(v.gain.gain, active ? .03 * (i % 2 ? p.oscMix : 1 - p.oscMix) * (i > 2 ? sound.air : 1) / Math.sqrt(sound.voiceCount) : .0001, .14);
       set(v.pan.pan, clamp((i - (sound.voiceCount - 1) / 2) * .22 * (p.width * .5 + f.width * .7), -1, 1), .05);
       const type = sound.eastern ? 'sine' : i % 2 ? p.osc2 : this.config.linkStrength > .5 ? sound.wave : p.osc1;
@@ -264,6 +352,7 @@ class AudioEngine {
     /* 东方音色：琴 / 磬 起音干脆、余韵很长；箫 缓起缓收 */
     if (east) { attack = model.breath ? clamp(.14 + sound.attack * .8, .14, .6) : clamp(sound.attack * .25, .003, .015); decay = Math.max(decay, .35) * (model.decay || 1); release = clamp(Math.max(release, model.tail * 1.3 + .5) * (event.long || 1), .3, 7); }
     const end = when + attack + decay + release + .08;
+    this.lastEvent = {when, kind};
     const intensity = clamp(event.gain ?? 1, .05, 1.4);
     const layer = kind === 'recall' ? p.memory : kind === 'texture' ? p.texture : p.pulse;
     const peak = clamp(.085 * intensity * layer * (this.config.condition === 'onset' ? 1.15 : .85) * (soft ? .7 : 1), .0004, .16);
@@ -273,12 +362,12 @@ class AudioEngine {
     tone.frequency.setValueAtTime(bright * 1.4, when); tone.frequency.exponentialRampToValueAtTime(Math.max(300, bright * .7), when + attack + decay + release * .6);
     out.gain.setValueAtTime(.0001, when); out.gain.exponentialRampToValueAtTime(peak, when + attack); out.gain.exponentialRampToValueAtTime(Math.max(.0001, peak * sound.sustain), when + attack + decay); out.gain.exponentialRampToValueAtTime(.0001, when + attack + decay + release);
     tone.connect(out);
-    let dest;
-    if (['recall', 'texture'].includes(kind) && this.config.space.enabled) { dest = this.spatialNode(kind, sound, event.pan ?? sound.pan); dest.connect(this.preMaster); const send = c.createGain(); send.gain.value = this.effectiveReverb(sound) * .5; dest.connect(send); send.connect(this.reverbPre); nodes.push(dest, send); }
-    else if (event.pan != null && Math.abs(event.pan - sound.pan) > .05) { dest = c.createStereoPanner(); dest.pan.value = clamp(event.pan - sound.pan, -1, 1) * .7; dest.connect(this.objectBus); nodes.push(dest); }
-    else dest = this.objectBus;
+    let dest; const sid = event.strip || EVENT_STRIP(kind), objPort = this.port(sid, this.objectBus), dryPort = this.port(sid, this.preMaster), revPort = this.port(sid, this.reverbPre, false);
+    if (['recall', 'texture'].includes(kind) && this.config.space.enabled) { dest = this.spatialNode(kind, sound, event.pan ?? sound.pan); dest.connect(dryPort); const send = c.createGain(); send.gain.value = this.effectiveReverb(sound) * .5; dest.connect(send); send.connect(revPort); nodes.push(dest, send); }
+    else if (event.pan != null && Math.abs(event.pan - sound.pan) > .05) { dest = c.createStereoPanner(); dest.pan.value = clamp(event.pan - sound.pan, -1, 1) * .7; dest.connect(objPort); nodes.push(dest); }
+    else dest = objPort;
     out.connect(dest);
-    if (kind === 'recall' || this.config.scene === 'memory') { const ms = c.createGain(); ms.gain.value = .22 * p.memory; out.connect(ms); ms.connect(this.delay); nodes.push(ms); }
+    if (kind === 'recall' || this.config.scene === 'memory') { const ms = c.createGain(); ms.gain.value = .22 * p.memory; out.connect(ms); ms.connect(this.port(sid, this.delay, false)); nodes.push(ms); }
     const sources = [];
     const osc = (type, freq) => { const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, when); sources.push(o); return o; };
     const detune = (event.transform === 'age' ? -9 : 0) + (sound.doppler || 0) + p.detune * .1;
@@ -303,7 +392,7 @@ class AudioEngine {
     const harmonicGain = (.35 + f.sparkle * 1.1) * (tick ? .6 : 1);
     const glint = c.createStereoPanner(), glintSend = c.createGain();
     glint.pan.value = sound.sparklePan ?? 0; glintSend.gain.value = this.effectiveReverb(sound) * .45;
-    glint.connect(this.preMaster); glint.connect(glintSend); glintSend.connect(this.reverbPre); nodes.push(glint, glintSend);
+    glint.connect(dryPort); glint.connect(glintSend); glintSend.connect(revPort); nodes.push(glint, glintSend);
     model.partials.slice(1, 1 + Math.max(1, Math.round(sound.harmonics / 2))).forEach(([ratio, g, dmul]) => {
       const pf = frequency * ratio * sound.partialSkew; if (pf > 15000) return;
       const o = osc('sine', pf), pg = c.createGain(), lvl = g * harmonicGain * peak * (1 - sound.distance * .5);
@@ -344,7 +433,7 @@ class AudioEngine {
       for (const side of [-1, 1]) {
         const o = osc('sine', frequency * (1 + side * .0035 * f.width)), g = c.createGain(), pn = c.createStereoPanner();
         pn.pan.value = side * .8 * f.width; g.gain.setValueAtTime(.0001, when); g.gain.exponentialRampToValueAtTime(peak * .18 * f.width, when + attack + .01); g.gain.exponentialRampToValueAtTime(.0001, when + attack + decay + release);
-        o.connect(g); g.connect(pn); pn.connect(dest === this.objectBus ? this.objectBus : dest); nodes.push(g, pn);
+        o.connect(g); g.connect(pn); pn.connect(dest); nodes.push(g, pn);
       }
     }
     if (sound.fmIndex > .02 && !tick) {
@@ -353,7 +442,7 @@ class AudioEngine {
     }
     for (const s of sources) { if (s instanceof OscillatorNode) { s.start(when); s.stop(end); } }
     this.activeOneShots++;
-    body.onended = () => { this.activeOneShots = Math.max(0, this.activeOneShots - 1); try { sources.forEach(s => s.disconnect()); nodes.forEach(n => n !== this.objectBus && n.disconnect()); } catch {} };
+    body.onended = () => { this.activeOneShots = Math.max(0, this.activeOneShots - 1); try { sources.forEach(s => s.disconnect()); nodes.forEach(n => n.disconnect()); } catch {} };
     return {audible: true, scheduledAudioTime: when, plannedAudioTime: planned, lateMs: Math.max(0, (c.currentTime - planned) * 1000)};
   }
   playDrum(type, at) {
@@ -373,7 +462,7 @@ class AudioEngine {
     } else {
       const osc = c.createOscillator(); osc.type = 'triangle'; osc.frequency.setValueAtTime(d.percTune * 1.5, when); osc.frequency.exponentialRampToValueAtTime(d.percTune, when + .04); osc.connect(gain); osc.start(when); osc.stop(when + duration + .02); sources.push(osc);
     }
-    gain.connect(pan); pan.connect(this.preMaster); const send = c.createGain(); send.gain.value = this.config.space.reverb * .25; pan.connect(send); send.connect(this.reverbPre); if (this.config.space.enabled) pan.connect(this.earlyDelay);
+    gain.connect(pan); pan.connect(this.port('drums', this.preMaster)); const send = c.createGain(); send.gain.value = this.config.space.reverb * .25; pan.connect(send); send.connect(this.port('drums', this.reverbPre, false)); if (this.config.space.enabled) pan.connect(this.port('drums', this.earlyDelay, false));
     this.activeOneShots++;
     if (sources[0]) sources[0].onended = () => {this.activeOneShots = Math.max(0, this.activeOneShots - 1); try {sources.forEach(s => s.disconnect()); gain.disconnect(); pan.disconnect(); send.disconnect();} catch {}};
     return {audible: true, scheduledAudioTime: when, plannedAudioTime: planned, lateMs: Math.max(0, (c.currentTime - planned) * 1000)};

@@ -141,7 +141,7 @@ const DEFAULT_CONFIG = {
   design: Object.fromEntries(DESIGN_KEYS.map(k => [k, 0])),
   palette: null,
   mappings: {centroid: 'normal', activity: 'normal', space: 'normal', material: 'normal', chromatic: 'normal', deformation: 'normal', memory: 'normal'},
-  synth: {osc1: 'sine', osc2: 'triangle', detune: 6, oscMix: .38, harmonics: 4, harmonicDecay: .55, fmRatio: 2, fmIndex: .12, filterType: 'lowpass', cutoff: 2400, resonance: .7, filterEnv: .22, attack: .02, decay: .28, sustain: .5, release: .9, drive: .06, limiter: -14, sub: .7, pulse: .75, breath: .5, harmonic: .6, texture: .45, memory: .6, width: .55, voicing: 'close', fullChord: false},
+  synth: {osc1: 'sine', osc2: 'triangle', detune: 6, oscMix: .38, harmonics: 4, harmonicDecay: .55, fmRatio: 2, fmIndex: .12, filterType: 'lowpass', cutoff: 2400, resonance: .7, filterEnv: .22, attack: .02, decay: .28, sustain: .5, release: .9, drive: .06, limiter: -14, sub: .7, pulse: .75, breath: .5, harmonic: .6, texture: .45, memory: .6, width: .55, voicing: 'close', fullChord: false, lfoRate: .35, lfoDepth: .12, lfoTarget: 'filter', lfoShape: 'sine', lfoSync: 'free', chorus: .22, drift: .18, glide: .12, keyTrack: .35, filterSlope: '12'},
   drums: {enabled: false, swing: .08, density: .9, kickTune: 58, kickDecay: .34, snareTune: 210, snareDecay: .14, hatTune: 7600, hatDecay: .04, percTune: 420, percDecay: .14, level: .45, steps: {kick: [1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], snare: [0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0], hat: [1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0], perc: [0,0,0,1,0,0,1,0,0,0,0,1,0,1,0,0]}},
   space: {enabled: true, selected: 'body', spread: .55, direct: .72, reverb: .28, early: .12, roomSize: .38, rotation: 0, linkBody: true, sources: {body: {azimuth: 0, elevation: 0, distance: .65}, harmonic: {azimuth: -25, elevation: 8, distance: .85}, texture: {azimuth: 55, elevation: 18, distance: 1.1}, memory: {azimuth: 145, elevation: -8, distance: 1.3}, drums: {azimuth: 0, elevation: -12, distance: .55}}}
 };
@@ -185,9 +185,10 @@ function sanitizeConfig(input = {}) {
   out.mappings = {...c.mappings};
   for (const key of Object.keys(c.mappings)) if (Object.keys(MAPPING_OPTIONS).includes(input.mappings?.[key])) out.mappings[key] = input.mappings[key];
   out.synth = {...c.synth};
-  const synthRanges = {detune: [-50, 50], oscMix: [0, 1], harmonics: [1, 8], harmonicDecay: [.15, .95], fmRatio: [.25, 8], fmIndex: [0, 4], cutoff: [120, 12000], resonance: [.1, 16], filterEnv: [0, 1], attack: [.002, 2], decay: [.02, 2], sustain: [0, 1], release: [.05, 6], drive: [0, 1], limiter: [-36, 0], sub: [0, 1], pulse: [0, 1], breath: [0, 1], harmonic: [0, 1], texture: [0, 1], memory: [0, 1], width: [0, 1]};
+  const synthRanges = {detune: [-50, 50], oscMix: [0, 1], harmonics: [1, 8], harmonicDecay: [.15, .95], fmRatio: [.25, 8], fmIndex: [0, 4], cutoff: [120, 12000], resonance: [.1, 16], filterEnv: [0, 1], attack: [.002, 2], decay: [.02, 2], sustain: [0, 1], release: [.05, 6], drive: [0, 1], limiter: [-36, 0], sub: [0, 1], pulse: [0, 1], breath: [0, 1], harmonic: [0, 1],   texture: [0, 1], memory: [0, 1], width: [0, 1], lfoRate: [.02, 12], lfoDepth: [0, 1], chorus: [0, 1], drift: [0, 1], glide: [0, 1.5], keyTrack: [0, 1]};
   for (const [key, [min, max]] of Object.entries(synthRanges)) if (Number.isFinite(Number(input.synth?.[key]))) out.synth[key] = clamp(Number(input.synth[key]), min, max);
   out.synth.harmonics = Math.round(out.synth.harmonics);
+    for (const [key, values] of Object.entries({lfoTarget: ['pitch', 'filter', 'amp', 'pan'], lfoShape: ['sine', 'triangle', 'square', 'sawtooth'], lfoSync: ['free', 'breath', 'spring'], filterSlope: ['12', '24']})) if (values.includes(input.synth?.[key])) out.synth[key] = input.synth[key];
   if (['sine', 'triangle', 'square', 'sawtooth'].includes(input.synth?.osc1)) out.synth.osc1 = input.synth.osc1;
   if (['sine', 'triangle', 'square', 'sawtooth'].includes(input.synth?.osc2)) out.synth.osc2 = input.synth.osc2;
   if (['lowpass', 'highpass', 'bandpass', 'notch'].includes(input.synth?.filterType)) out.synth.filterType = input.synth.filterType;

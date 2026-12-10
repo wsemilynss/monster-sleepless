@@ -16,12 +16,22 @@ const RANGE_GROUPS = {
   filterControls: [['synth.cutoff', '截止频率基准（2400 Hz = 1×）', 120, 12000, 1, 'xmul:2400:.5'], ['synth.resonance', '共振 Q', .1, 16, .05, 'ratio'], ['synth.filterEnv', '包络 → 滤波', 0, 1, .01, 'percent']],
   envelopeControls: [['synth.attack', 'Attack 起音倍率', .004, .12, .001, 'xmul:.02'], ['synth.decay', 'Decay 衰减倍率', .06, 1.6, .01, 'xmul:.28'], ['synth.sustain', 'Sustain 持续', 0, 1, .01, 'percent'], ['synth.release', 'Release 释放倍率', .2, 5, .01, 'xmul:.9'], ['synth.drive', '谐波驱动 Drive', 0, 1, .01, 'percent'], ['synth.limiter', '限制器阈值', -36, 0, 1, 'db']],
   gainControls: [['synth.sub', 'Sub 增益', 0, 1, .01, 'percent'], ['synth.pulse', 'Pulse 增益', 0, 1, .01, 'percent'], ['synth.breath', 'Breath 增益', 0, 1, .01, 'percent'], ['synth.harmonic', 'Harmonic 增益', 0, 1, .01, 'percent'], ['synth.texture', 'Texture 增益', 0, 1, .01, 'percent'], ['synth.memory', 'Memory 增益', 0, 1, .01, 'percent']],
+  lfoControls: [['synth.lfoRate', 'LFO 速率', .02, 12, .01, 'hz2'], ['synth.lfoDepth', 'LFO 深度', 0, 1, .01, 'percent']],
+  characterControls: [['synth.chorus', '合唱 Chorus', 0, 1, .01, 'percent'], ['synth.drift', '模拟漂移 Drift', 0, 1, .01, 'percent'], ['synth.glide', '滑音 Glide', 0, 1.5, .01, 'seconds'], ['synth.keyTrack', '键盘跟随 KeyTrack', 0, 1, .01, 'percent']],
   drumMixControls: [['drums.swing', 'Swing 摇摆', 0, .65, .01, 'percent'], ['drums.density', '事件密度', 0, 1, .01, 'percent'], ['drums.level', '鼓组输出', 0, 1, .01, 'percent']],
   drumToneControls: [['drums.kickTune', 'Kick 基频', 35, 110, 1, 'hz'], ['drums.kickDecay', 'Kick 衰减', .08, 1.4, .01, 'seconds'], ['drums.snareTune', 'Snare 音高', 90, 420, 1, 'hz'], ['drums.snareDecay', 'Snare 衰减', .04, .8, .01, 'seconds'], ['drums.hatTune', 'Hat 高通频率', 2800, 12000, 10, 'hz'], ['drums.hatDecay', 'Hat 衰减', .015, .5, .005, 'seconds'], ['drums.percTune', 'Perc 音高', 90, 1200, 1, 'hz'], ['drums.percDecay', 'Perc 衰减', .04, 1, .01, 'seconds']],
   spaceControls: [['space.spread', '声源扩散', 0, 1, .01, 'percent'], ['space.direct', '直达声比例', 0, 1, .01, 'percent'], ['space.reverb', '空间混响发送', 0, 1, .01, 'percent'], ['space.early', '早期反射', 0, .6, .01, 'percent'], ['space.roomSize', '房间尺度', .1, 1, .01, 'percent'], ['space.rotation', '全场景旋转', -180, 180, 1, 'degree']]
 };
 const SOURCE_NAMES = {body: '主体', harmonic: '和声', texture: '材料', memory: '记忆', drums: '鼓组'};
-const MODULES = {synth: ['生命合成器', 'ADDITIVE · FM · SUBTRACTIVE'], drums: ['16 步生命鼓机', 'STEP SEQUENCER · SYNTH DRUMS'], space: ['360° 声音空间矩阵', 'HRTF · VIRTUAL 8-CHANNEL DOWNMIX'], monitor: ['全参数实时监测', 'SET VALUES · RENDERED VALUES · HISTORY']};
+/* 合成器预设：只改「底层倍率」，声音仍由视觉推导后再乘以这些设定 */
+const SYNTH_PRESETS = {
+  clean: {name: '清透', p: {osc1: 'sine', osc2: 'triangle', detune: 4, oscMix: .3, cutoff: 3200, resonance: .6, filterSlope: '12', lfoTarget: 'filter', lfoDepth: .08, lfoSync: 'free', chorus: .12, drift: .08, glide: .08, drive: .02}},
+  analog: {name: '模拟温暖', p: {osc1: 'sawtooth', osc2: 'square', detune: 9, oscMix: .45, cutoff: 1500, resonance: 2.2, filterSlope: '24', lfoTarget: 'filter', lfoDepth: .22, lfoSync: 'free', lfoRate: .25, chorus: .45, drift: .45, glide: .2, drive: .3}},
+  breath: {name: '呼吸同步', p: {osc1: 'triangle', osc2: 'sine', detune: 6, oscMix: .4, cutoff: 2000, resonance: 1.2, filterSlope: '12', lfoTarget: 'amp', lfoDepth: .35, lfoSync: 'breath', chorus: .3, drift: .25, glide: .15, drive: .08}},
+  spring: {name: '弹簧颤动', p: {osc1: 'sine', osc2: 'triangle', detune: 5, oscMix: .35, cutoff: 2600, resonance: 1.6, filterSlope: '12', lfoTarget: 'pitch', lfoDepth: .25, lfoSync: 'spring', chorus: .2, drift: .12, glide: .1, drive: .1}},
+  dark: {name: '暗涌', p: {osc1: 'sawtooth', osc2: 'sawtooth', detune: 14, oscMix: .5, cutoff: 700, resonance: 4, filterSlope: '24', lfoTarget: 'filter', lfoDepth: .4, lfoSync: 'free', lfoRate: .09, chorus: .55, drift: .5, glide: .35, drive: .4}}
+};
+const MODULES = {arrange: ['分轨编曲', 'TRACKS · LIBRARY · SMART CONTROLS · PIANO ROLL'], synth: ['生命合成器', 'OSC · FILTER · ENVELOPE · LFO · ANALOG'], drums: ['16 步生命鼓机', 'STEP SEQUENCER · SYNTH DRUMS'], space: ['360° 声音空间矩阵', 'HRTF · VIRTUAL 8-CHANNEL DOWNMIX'], monitor: ['全参数实时监测', 'SET VALUES · RENDERED VALUES · HISTORY']};
 
 function rangeHtml(path, label, min, max, step, format) {
   return `<div class="range-row"><label for="p_${path.replaceAll('.', '_')}">${label}</label><output data-pout="${path}"></output><input id="p_${path.replaceAll('.', '_')}" type="range" data-pkey="${path}" data-format="${format}" data-config min="${min}" max="${max}" step="${step}"></div>`;
@@ -29,6 +39,7 @@ function rangeHtml(path, label, min, max, step, format) {
 function formatParam(value, format) {
   if (format === 'percent') return `${Math.round(value * 100)}%`;
   if (format === 'hz') return `${Math.round(value)} Hz`;
+  if (format === 'hz2') return `${value < 1 ? value.toFixed(2) : value.toFixed(1)} Hz`;
   if (format === 'seconds') return `${value < .1 ? value.toFixed(3) : value.toFixed(2)} s`;
   if (format === 'degree') return `${Math.round(value)}°`;
   if (format === 'db') return `${Math.round(value)} dB`;
@@ -41,8 +52,11 @@ function fillRange(input) {const min = Number(input.min), max = Number(input.max
 
 class ProductionUI {
   constructor(app) {
-    Object.assign(this, app); this.module = 'synth'; this.scope = new SL.ScopeRenderer($('#studioScopeCanvas'), this.engine, this.config); this.streamHistory = []; this.streamKey = 'rms'; this.lastStream = 0; this.dragSource = null; this.parameterRows = [];
+    Object.assign(this, app); this.module = 'arrange'; this.scope = new SL.ScopeRenderer($('#studioScopeCanvas'), this.engine, this.config); this.streamHistory = []; this.streamKey = 'rms'; this.lastStream = 0; this.dragSource = null; this.parameterRows = [];
     this.build(); this.bind(); this.sync();
+    let last = 0;
+    const loop = now => { requestAnimationFrame(loop); if (now - last < 33 || this.module !== 'synth' || document.body.dataset.deck !== 'open') return; last = now; this.drawSynth(); };
+    requestAnimationFrame(loop);
   }
   build() {
     for (const [id, ranges] of Object.entries(RANGE_GROUPS)) $(`#${id}`).innerHTML = ranges.map(args => rangeHtml(...args)).join('');
@@ -55,6 +69,8 @@ class ProductionUI {
     const streamOptions = [['rms', 'RMS 能量'], ['peak', '峰值'], ['centroid', '谱质心 Hz'], ['flatness', '谱平坦度'], ['cutoffHz', '实际滤波截止 Hz'], ['voiceCount', '持续声部数量'], ['oneShots', '瞬时声部数量'], ['masterGain', '主输出增益'], ['azimuth', '主体方位角 °'], ['elevation', '主体高度角 °'], ['distance', '主体距离'], ['reverbSend', '混响发送'], ['fmIndex', 'FM 指数'], ['drive', 'Drive'], ['pitchBendCents', '形变音高弯曲 ct'], ['motionRate', '运动速率倍率'], ['lightness', 'OKLCH 明度'], ['chroma', 'OKLCH 彩度'], ['roughness', '材料粗糙度'], ['drumBpm', '鼓机 BPM'], ['swing', 'Swing']];
     $('#streamParam').innerHTML = streamOptions.map(([key, label]) => `<option value="${key}">${label}</option>`).join('');
     this.buildParameterTable();
+    /* 旋钮化：合成器 / 鼓机 / 空间的滑块转换为旋钮，原滑块仍是数据源 */
+    if (SL.UI) for (const sel of ['#moduleSynth', '#moduleDrums', '#moduleSpace']) SL.UI.knobify($(sel));
   }
   bind() {
     $$('.module-button').forEach(button => button.addEventListener('click', () => this.setModule(button.dataset.module)));
@@ -70,6 +86,8 @@ class ProductionUI {
     });
     const select = (id, path, after = null) => $(id).addEventListener('change', event => {setPath(this.config, path, event.target.value); after?.(); this.changed();});
     select('#osc1Select', 'synth.osc1'); select('#osc2Select', 'synth.osc2'); select('#filterTypeSelect', 'synth.filterType'); select('#voicingSelect', 'synth.voicing');
+    for (const [id, path] of [['#filterSlopeSelect', 'synth.filterSlope'], ['#lfoTargetSelect', 'synth.lfoTarget'], ['#lfoShapeSelect', 'synth.lfoShape'], ['#lfoSyncSelect', 'synth.lfoSync']]) if ($(id)) select(id, path);
+    $$('[data-synth-preset]').forEach(b => b.addEventListener('click', () => { Object.assign(this.config.synth, SYNTH_PRESETS[b.dataset.synthPreset].p); this.changed(); this.toast?.(`合成器预设「${SYNTH_PRESETS[b.dataset.synthPreset].name}」`); }));
     $('#studioChordSelect').addEventListener('change', event => {this.config.chord = event.target.value; this.config.musicMode = event.target.value === 'pitchset' || event.target.value === 'cluster' ? 'atonal' : 'tonal'; this.changed();});
     $$('[data-studio-material]').forEach(button => button.addEventListener('click', () => {this.config.material = button.dataset.studioMaterial; this.changed();}));
     $$('[data-link-mapping]').forEach(select => select.addEventListener('change', () => {this.config.mappings[select.dataset.linkMapping] = select.value; this.changed();}));
@@ -116,9 +134,12 @@ class ProductionUI {
       input.dataset.format === 'distance' ? $(`[data-pout="${path}"]`).textContent = `${Number(value).toFixed(2)} m` : $(`[data-pout="${path}"]`).textContent = formatParam(value, input.dataset.format);
       fillRange(input);
     });
+    SL.UI?.syncKnobs($('#studioDeck'));
   }
   sync() {
     $('#osc1Select').value = this.config.synth.osc1; $('#osc2Select').value = this.config.synth.osc2; $('#filterTypeSelect').value = this.config.synth.filterType; $('#studioChordSelect').value = this.config.chord; $('#voicingSelect').value = this.config.synth.voicing; $('#spaceSourceSelect').value = this.config.space.selected;
+    for (const [id, key] of [['#filterSlopeSelect', 'filterSlope'], ['#lfoTargetSelect', 'lfoTarget'], ['#lfoShapeSelect', 'lfoShape'], ['#lfoSyncSelect', 'lfoSync']]) if ($(id)) $(id).value = this.config.synth[key];
+
     $('#drumToggle').setAttribute('aria-pressed', String(this.config.drums.enabled)); $('#drumToggle').innerHTML = `<i></i>鼓机 ${this.config.drums.enabled ? 'ON' : 'OFF'}`;
     $('#spaceEnabled').setAttribute('aria-pressed', String(this.config.space.enabled)); $('#spaceEnabled').innerHTML = `<i></i>360° ${this.config.space.enabled ? 'ON' : 'OFF'}`;
     $('#spaceLinkBody').setAttribute('aria-pressed', String(this.config.space.linkBody)); $('#spaceLinkBody').textContent = `生命位置联动 · ${this.config.space.linkBody ? 'ON' : 'OFF'}`;
@@ -171,6 +192,22 @@ class ProductionUI {
     const render = this.engine.renderers();
     $('#voicingReadout').textContent = `${CHORDS[this.config.chord].name} · ${render.sound.intervals.map(n => `${n} / ${Math.round(midiHz(n))}Hz`).join(' · ')}`;
     $('#engineBadge').textContent = `声音模型 ${render.sound.modelName} · `+`${this.audio.ctx?.sampleRate || '—'} Hz · ${this.audio.activeOneShots} ONE-SHOTS`;
+  }
+  /* 合成器可视化：波形 / 实时滤波频响（读真实节点，含 LFO 与画面带来的变化）/ ADSR（标出最近一个音的位置）/ LFO 相位 / 信号流电平 */
+  drawSynth(t) {
+    if (!SL.UI) return;
+    const p = this.config.synth, sound = this.engine.renderers().sound, color = getComputedStyle(document.documentElement).getPropertyValue('--identity').trim() || '#b48fd8';
+    SL.UI.drawOsc($('#synthOscVis'), [p.osc1, p.osc2], p.oscMix, p.detune, color, '#9590a3');
+    if (this.audio.padFilter) SL.UI.drawFilter($('#synthFilterVis'), [this.audio.padFilter, this.audio.padFilter2], color, this.audio.padFilter.frequency.value);
+    else SL.UI.drawFilter($('#synthFilterVis'), [], color, sound.cutoffHz);
+    const ev = this.audio.lastEvent, phase = ev && this.audio.ctx ? this.audio.ctx.currentTime - ev.when : null;
+    SL.UI.drawADSR($('#synthEnvVis'), {a: sound.attack, d: sound.decay, s: sound.sustain, r: sound.release}, color, phase);
+    const rate = p.lfoSync === 'breath' ? Math.max(.03, this.config.bpm / 60) : p.lfoSync === 'spring' ? sound.wobbleHz : p.lfoRate;
+    SL.UI.drawLFO($('#synthLfoVis'), p.lfoShape, rate, p.lfoDepth, color, this.engine.time);
+    $('#lfoReadout') && ($('#lfoReadout').textContent = `${rate.toFixed(2)} Hz · → ${{pitch: '音高', filter: '滤波', amp: '音量', pan: '声像'}[p.lfoTarget]}${p.lfoSync !== 'free' ? ` · 锁定${p.lfoSync === 'breath' ? '呼吸' : '弹簧'}` : ''}`);
+    for (const el of $$('[data-flow-meter]')) { const id = el.dataset.flowMeter, lv = this.audio.ctx ? this.audio.stripLevel(id) : 0; el.style.setProperty('--v', `${clamp(Math.sqrt(lv) * 2.4) * 100}%`); }
+    $('#flowCutoff') && ($('#flowCutoff').textContent = `${Math.round(this.audio.padFilter?.frequency.value || sound.cutoffHz)} Hz`);
+    $('#flowEnv') && ($('#flowEnv').textContent = `A ${(sound.attack * 1000).toFixed(0)}ms · R ${sound.release.toFixed(2)}s`);
   }
   drawStream() {
     const canvas = $('#parameterStream'), ctx = canvas.getContext('2d'), {w, h} = fitCanvas(canvas, ctx, 1.4); ctx.fillStyle = '#142321'; ctx.fillRect(0, 0, w, h);

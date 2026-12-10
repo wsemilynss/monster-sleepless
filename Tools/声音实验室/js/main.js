@@ -614,7 +614,7 @@ $('#importConfig').addEventListener('change', async e => {
     const data = JSON.parse(await file.text()), imported = sanitizeConfig(data.config || data.current?.config || data);
     Object.keys(config).forEach(k => delete config[k]); Object.assign(config, imported); config.source = 'synth'; audio.stopExternal();
     resetExperiment(); if (['experience', 'studio', 'lab'].includes(data.workspace)) setView(data.workspace);
-    if (['synth', 'drums', 'space', 'monitor'].includes(data.module)) production.setModule(data.module);
+    if (['arrange', 'synth', 'drums', 'space', 'monitor'].includes(data.module)) production.setModule(data.module);
     changed(); syncUI(); toast('配置已导入：视觉、声音基因、节拍与制作参数已恢复。');
   } catch { toast('配置文件无法读取，请检查 JSON 格式'); }
   e.target.value = ''; closeMenus();
@@ -669,5 +669,5 @@ setInterval(() => transport.tick(), 25);
 SL.Layout.init({onChange: refreshFree, toast});
 setScene(config.scene, true); setView(view); setTool('squeeze'); setMotion(motion); syncUI(); setPlaying(true);
 requestAnimationFrame(frame);
-window.SoundLab = {config, engine, audio, store, transport, organism, pet, production, recorder, importer, compare, resetExperiment, touchAt, setScene, setView, setTool, playNote, playChord};
+window.SoundLab = {config, engine, audio, store, transport, organism, pet, production, recorder, importer, compare, resetExperiment, touchAt, setScene, setView, setTool, playNote, playChord, enableSound, toast};
 })();

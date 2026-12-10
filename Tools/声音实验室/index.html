@@ -12,16 +12,23 @@
 <script src="js/rhythms.js" defer></script>
 <script src="js/vision.js" defer></script>
 <script src="js/audio.js" defer></script>
+<script src="js/instruments.js" defer></script>
 <script src="js/pet.js" defer></script>
 <script src="js/visual.js" defer></script>
 <script src="js/compare.js" defer></script>
 <script src="js/importer.js" defer></script>
 <script src="js/layout.js" defer></script>
+<script src="js/uikit.js" defer></script>
 <script src="js/production.js" defer></script>
 <script src="js/recorder.js" defer></script>
+<script src="js/export.js" defer></script>
+<script src="js/pianoroll.js" defer></script>
 <script src="js/main.js" defer></script>
+<script src="js/tracks.js" defer></script>
+<script src="js/theory.js" defer></script>
 </head>
-<body data-view="studio" data-module="synth" data-scene="breath" data-motion="on" data-recording="off" data-device="full" data-object="pet" data-tool="squeeze" data-deck="closed" data-sheet="stage">
+<body data-view="studio" data-module="arrange" data-scene="breath" data-motion="on" data-recording="off" data-device="full" data-object="pet" data-tool="squeeze" data-deck="closed" data-sheet="stage" data-workspace="design">
+<svg class="glass-defs" width="0" height="0" aria-hidden="true" focusable="false"><filter id="liquidLens" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".008 .012" numOctaves="2" seed="7" result="n"/><feGaussianBlur in="n" stdDeviation="2.4" result="s"/><feDisplacementMap in="SourceGraphic" in2="s" scale="12" xChannelSelector="R" yChannelSelector="G"/></filter><radialGradient id="knobCap" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f1eef4"/><stop offset="1" stop-color="#d8d3df"/></radialGradient></svg>
 <div id="deviceStage" class="device-stage" hidden aria-hidden="true"><div class="device-glow"></div><div class="device-bloom"></div><div class="device-body"></div></div>
 <canvas id="petCanvas" aria-hidden="true"></canvas>
 <div id="importStage" class="import-stage" hidden><iframe id="importFrame" title="导入的视觉交互对象" sandbox="allow-scripts"></iframe></div>
@@ -44,10 +51,13 @@
       <label for="importObject"><b>视觉交互对象…</b><small>网页 .html · 算法 .js · 着色器 .glsl · 图像 / 视频</small></label>
       <label for="importPalette"><b>色彩文件 JSON…</b><small>生境光谱场色谱 · 设计 token · 颜色数组</small></label>
       <label for="importConfig"><b>实验 / 制作配置 JSON…</b><small>恢复全部参数</small></label>
+      <label for="importArrangement"><b>编曲工程 JSON…</b><small>分轨、片段、音符与音色参数</small></label>
     </div></details>
     <details class="menu" id="exportMenu"><summary class="ghost">导出</summary><div class="menu-pop glass">
+      <button id="exportStems" type="button"><b>分轨包 · ZIP（24-bit WAV ×N + MIDI）…</b><small>视觉推导层 + 乐器轨 + 总混音，可拖入 Logic / GarageBand</small></button>
       <button id="openAudioExport" type="button"><b>声音文件 · MP4 / M4A / WAV…</b><small>录制当前生成的声音</small></button>
       <button id="openVideoExport" type="button"><b>声画视频 · MP4…</b><small>主体画面 + 参数 + 声音</small></button>
+      <button id="exportArrangement" type="button">编曲工程 JSON</button>
       <button id="exportPng" type="button">当前画面 PNG</button>
       <button id="exportPalette" type="button">当前色系 JSON</button>
       <button id="exportConfig" type="button">声音设计 / 实验配置 JSON</button>
@@ -59,11 +69,23 @@
     <input id="importObject" type="file" accept=".html,.htm,.js,.mjs,.txt,.glsl,.frag,.fs,.shader,image/*,video/*" hidden>
     <input id="importPalette" type="file" accept=".json,application/json" hidden>
     <input id="importConfig" type="file" accept=".json,application/json" hidden>
+    <input id="importArrangement" type="file" accept=".json,application/json" hidden>
     <button id="motionBtn" class="ghost compact-action" type="button" aria-pressed="true" title="切换动态与静态画面">动效</button>
     <button id="soundBtn" class="sound-button" type="button" aria-pressed="false" title="启用或静音（M）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10v4h3l4 3V7l-4 3H5z"/><path class="sound-waves" d="M15 9c1.5 1.5 1.5 4.5 0 6m2-9c3 3 3 9 0 12"/><path class="sound-cross" d="m16 10 5 5m0-5-5 5"/></svg><span>声音 OFF</span></button>
-    <button id="layoutReset" class="icon" type="button" title="面板全部归位" aria-label="面板全部归位"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v4.6h4.6"/></svg></button>
+    <details class="menu layout-menu" id="layoutMenu"><summary class="ghost" title="版式与面板布局"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="2"/><rect x="12" y="4" width="9" height="7" rx="2"/><rect x="12" y="13" width="9" height="7" rx="2"/></svg><span>版式</span></summary><div class="menu-pop glass workspace-pop">
+      <p class="eyebrow">WORKSPACE · 版式</p>
+      <div class="workspace-grid">
+        <button type="button" data-workspace-set="design" aria-pressed="true"><i class="ws-ico ws-design"></i><b>设计</b><small>调视觉与音色</small></button>
+        <button type="button" data-workspace-set="arrange" aria-pressed="false"><i class="ws-ico ws-arrange"></i><b>编曲</b><small>分轨铺满底部</small></button>
+        <button type="button" data-workspace-set="compare" aria-pressed="false"><i class="ws-ico ws-compare"></i><b>对照</b><small>舞台 + 对照 + 制作台</small></button>
+        <button type="button" data-workspace-set="stage" aria-pressed="false"><i class="ws-ico ws-stage"></i><b>舞台</b><small>收起全部面板</small></button>
+      </div>
+      <button type="button" id="snapToggle" aria-pressed="true"><span>磁吸对齐</span><b>开</b></button>
+      <button type="button" id="layoutReset"><span>面板全部归位</span><small>恢复停靠与默认尺寸</small></button>
+      <p class="note">拖动标题栏可让面板浮动；靠近边缘或其他面板时自动吸附（按住 Ctrl / Alt 暂停）。拖动停靠面板的内侧边缘可伸缩，相邻面板随之重排；拖回原处出现虚影即可归位。</p>
+    </div></details>
     <a class="icon research-home" href="../../life-research.html" title="返回生命感研究室" aria-label="返回生命感研究室"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></a>
-    <button id="conceptBtn" class="icon" type="button" title="体系说明" aria-label="体系说明">◎</button>
+    <button id="conceptBtn" class="icon" type="button" title="理论图解：生命感声音与声画互动" aria-label="理论图解">◎</button>
     <button id="helpBtn" class="icon" type="button" title="使用说明" aria-label="使用说明">?</button>
   </div>
 </header>
@@ -169,7 +191,7 @@
         <div id="outputRanges"></div>
         <div class="button-row"><button type="button" class="wide-button" id="quickAudio">录制声音文件</button><button type="button" class="wide-button" id="quickVideo">录制声画视频</button></div>
       </section>
-      <button type="button" class="deck-open" id="deckOpen"><span><b>深度制作台</b><small>振荡器 · 滤波 · 包络 · 鼓机 · 360° 空间 · 全参数</small></span><i>→</i></button>
+      <button type="button" class="deck-open" id="deckOpen"><span><b>深度制作台</b><small>分轨编曲 · 乐器库（含东方乐器）· 合成器 · 鼓机 · 360° 空间</small></span><i>→</i></button>
     </div>
   </aside>
 
@@ -217,20 +239,35 @@
     <div class="timeline-legend"><span><i class="event-input"></i>输入</span><span><i class="event-state"></i>状态</span><span><i class="event-visual"></i>视觉</span><span><i class="event-sound"></i>声音计划</span><small>−20 s</small><small>现在</small></div></div>
   </section>
 
-  <!-- 深度制作台（保留原制作模块） -->
+  <!-- 深度制作台：分轨编曲 · 合成器 · 鼓机 · 空间 · 全参数 -->
   <section class="panel glass studio-deck" id="studioDeck" data-panel="deck" aria-label="深度制作台">
-    <header class="panel-head studio-head"><div><p class="eyebrow" id="studioEyebrow">ADDITIVE · FM · SUBTRACTIVE</p><h2 id="studioTitle">生命合成器</h2></div>
-      <nav class="module-tabs" aria-label="制作模块"><button class="module-button" data-module="synth" aria-pressed="true">合成器</button><button class="module-button" data-module="drums" aria-pressed="false">鼓机</button><button class="module-button" data-module="space" aria-pressed="false">360° 空间</button><button class="module-button" data-module="monitor" aria-pressed="false">全参数</button></nav>
+    <header class="panel-head studio-head"><div><p class="eyebrow" id="studioEyebrow">TRACKS · LIBRARY · SMART CONTROLS · PIANO ROLL</p><h2 id="studioTitle">分轨编曲</h2></div>
+      <nav class="module-tabs" aria-label="制作模块"><button class="module-button" data-module="arrange" aria-pressed="true">分轨编曲</button><button class="module-button" data-module="synth" aria-pressed="false">合成器</button><button class="module-button" data-module="drums" aria-pressed="false">鼓机</button><button class="module-button" data-module="space" aria-pressed="false">360° 空间</button><button class="module-button" data-module="monitor" aria-pressed="false">全参数</button></nav>
       <div class="studio-head-meta"><span id="engineBadge">— Hz</span><button id="exportStudioConfig" class="text-button" type="button">导出参数 ↗</button><button class="icon tiny" type="button" id="deckClose" aria-label="关闭深度制作台">×</button></div></header>
     <div class="panel-body studio-content">
-      <section id="moduleSynth" class="module-view" data-module-view="synth">
-        <p class="note deck-note">这些是「底层倍率」：声音基因先由视觉推导，再乘以这里的设定。全部为 1× 时完全由视觉决定。</p>
-        <div class="production-grid synth-groups">
-          <div class="production-group"><div class="block-title"><span>振荡器与谐波</span><small>OSC / FM</small></div><div class="dual-select"><label>OSC 1<select id="osc1Select" data-config><option value="sine">Sine</option><option value="triangle">Triangle</option><option value="square">Square</option><option value="sawtooth">Saw</option></select></label><label>OSC 2<select id="osc2Select" data-config><option value="triangle">Triangle</option><option value="sine">Sine</option><option value="square">Square</option><option value="sawtooth">Saw</option></select></label></div><div id="oscControls"></div></div>
-          <div class="production-group"><div class="block-title"><span>滤波器</span><small>FILTER</small></div><label class="select-label" for="filterTypeSelect">滤波类型</label><select id="filterTypeSelect" data-config><option value="lowpass">Low-pass 低通</option><option value="highpass">High-pass 高通</option><option value="bandpass">Band-pass 带通</option><option value="notch">Notch 陷波</option></select><div id="filterControls"></div></div>
-          <div class="production-group"><div class="block-title"><span>包络与动态</span><small>ADSR</small></div><div id="envelopeControls"></div></div>
-          <div class="production-group harmony-group"><div class="block-title"><span>和弦与排列</span><small>VOICING</small></div><label class="select-label" for="studioChordSelect">音高集合</label><select id="studioChordSelect" data-config></select><label class="select-label" for="voicingSelect">声部排列</label><select id="voicingSelect" data-config><option value="close">密集排列 · Close</option><option value="open">开放排列 · Open</option><option value="invert">第一转位 · Inversion</option><option value="drop2">Drop 2</option></select><div class="voicing-readout" id="voicingReadout"></div><div class="keyboard" id="synthKeyboard" aria-label="可弹奏半音键盘"></div><button id="playChordBtn" class="wide-button" type="button">试听当前和弦</button></div>
-          <div class="production-group gain-group"><div class="block-title"><span>六层增益与输出</span><small>MIX</small></div><div id="gainControls"></div></div>
+      <section id="moduleArrange" class="module-view arrange-view" data-module-view="arrange" data-no-num></section>
+      <section id="moduleSynth" class="module-view" data-module-view="synth" hidden>
+        <div class="synth-head">
+          <p class="note deck-note">这里是「底层倍率」：声音基因先由视觉推导，再乘以这些设定。旋钮：上下拖动 · Shift 精细 · 滚轮 · 双击输入 · Alt + 单击复位。</p>
+          <div class="synth-presets" role="group" aria-label="合成器预设"><span>预设</span><button type="button" data-synth-preset="clean">清透</button><button type="button" data-synth-preset="analog">模拟温暖</button><button type="button" data-synth-preset="breath">呼吸同步</button><button type="button" data-synth-preset="spring">弹簧颤动</button><button type="button" data-synth-preset="dark">暗涌</button></div>
+        </div>
+        <div class="synth-flow" aria-label="信号流（实时电平）">
+          <div class="flow-node"><b>OSC ×6</b><small>和声声部</small><i data-flow-meter="pad"></i></div><span class="flow-arrow"></span>
+          <div class="flow-node"><b>FILTER</b><small id="flowCutoff">— Hz</small></div><span class="flow-arrow"></span>
+          <div class="flow-node"><b>AMP · ADSR</b><small id="flowEnv">—</small><i data-flow-meter="voice"></i></div><span class="flow-arrow"></span>
+          <div class="flow-node"><b>CHORUS · DRIFT</b><small>模拟质感</small></div><span class="flow-arrow"></span>
+          <div class="flow-node"><b>SPACE</b><small>HRTF · 混响</small><i data-flow-meter="fx"></i></div>
+          <span class="flow-gap"></span>
+          <div class="flow-node mini"><b>SUB</b><i data-flow-meter="sub"></i></div><div class="flow-node mini"><b>NOISE</b><i data-flow-meter="texture"></i></div>
+        </div>
+        <div class="synth-rack" data-no-num>
+          <div class="rack-unit"><div class="block-title"><span>振荡器</span><small>OSC 1 · OSC 2 · FM</small></div><canvas class="rack-vis" id="synthOscVis" aria-label="振荡器混合波形"></canvas><div class="dual-select"><label>OSC 1<select id="osc1Select" data-config><option value="sine">Sine 正弦</option><option value="triangle">Triangle 三角</option><option value="square">Square 方波</option><option value="sawtooth">Saw 锯齿</option></select></label><label>OSC 2<select id="osc2Select" data-config><option value="triangle">Triangle 三角</option><option value="sine">Sine 正弦</option><option value="square">Square 方波</option><option value="sawtooth">Saw 锯齿</option></select></label></div><div class="knob-row" id="oscControls"></div></div>
+          <div class="rack-unit"><div class="block-title"><span>滤波器</span><small>实时频响 · 读取真实节点</small></div><canvas class="rack-vis" id="synthFilterVis" aria-label="滤波器实时频率响应"></canvas><div class="dual-select"><label>类型<select id="filterTypeSelect" data-config><option value="lowpass">Low-pass 低通</option><option value="highpass">High-pass 高通</option><option value="bandpass">Band-pass 带通</option><option value="notch">Notch 陷波</option></select></label><label>斜率<select id="filterSlopeSelect" data-config><option value="12">12 dB / oct</option><option value="24">24 dB / oct</option></select></label></div><div class="knob-row" id="filterControls"></div></div>
+          <div class="rack-unit"><div class="block-title"><span>包络与动态</span><small>ADSR · DRIVE · LIMIT</small></div><canvas class="rack-vis" id="synthEnvVis" aria-label="实际 ADSR 包络（含视觉推导）"></canvas><div class="knob-row" id="envelopeControls"></div></div>
+          <div class="rack-unit"><div class="block-title"><span>LFO</span><small id="lfoReadout">—</small></div><canvas class="rack-vis" id="synthLfoVis" aria-label="LFO 波形与相位"></canvas><div class="tri-select"><label>目标<select id="lfoTargetSelect" data-config><option value="filter">滤波</option><option value="pitch">音高</option><option value="amp">音量</option><option value="pan">声像</option></select></label><label>波形<select id="lfoShapeSelect" data-config><option value="sine">正弦</option><option value="triangle">三角</option><option value="square">方波</option><option value="sawtooth">锯齿</option></select></label><label>同步<select id="lfoSyncSelect" data-config><option value="free">自由</option><option value="breath">画面呼吸</option><option value="spring">画面弹簧</option></select></label></div><div class="knob-row" id="lfoControls"></div></div>
+          <div class="rack-unit"><div class="block-title"><span>模拟质感</span><small>CHORUS · DRIFT · GLIDE</small></div><div class="knob-row" id="characterControls"></div><p class="note">漂移：每个声部缓慢而独立的音高游移，模拟模拟振荡器的温度漂移；合唱：两条被调制的短延迟；滑音：和弦变化时的滑行；键盘跟随：音越高滤波越开。</p></div>
+          <div class="rack-unit"><div class="block-title"><span>六层增益</span><small>MIX</small></div><div class="knob-row" id="gainControls"></div></div>
+          <div class="rack-unit wide harmony-group"><div class="block-title"><span>和弦与排列</span><small>VOICING</small></div><div class="dual-select"><label>音高集合<select id="studioChordSelect" data-config></select></label><label>声部排列<select id="voicingSelect" data-config><option value="close">密集排列 · Close</option><option value="open">开放排列 · Open</option><option value="invert">第一转位 · Inversion</option><option value="drop2">Drop 2</option></select></label></div><div class="voicing-readout" id="voicingReadout"></div><div class="keyboard" id="synthKeyboard" aria-label="可弹奏半音键盘"></div><button id="playChordBtn" class="wide-button" type="button">试听当前和弦</button></div>
         </div>
       </section>
       <section id="moduleDrums" class="module-view" data-module-view="drums" hidden>
@@ -278,55 +315,16 @@
   </div>
 </aside>
 
-<aside class="concept-sheet" id="conceptSheet" data-open="false" aria-hidden="true" aria-labelledby="conceptTitle">
-  <button class="sheet-scrim" type="button" data-close-concept aria-label="关闭体系说明"></button>
-  <div class="sheet-body glass"><button class="sheet-close icon" type="button" data-close-concept aria-label="关闭体系说明">×</button>
-    <p class="eyebrow">VISION → SOUND</p><h2 id="conceptTitle">先识别视觉，<br>再生成声音。</h2>
-    <p class="manifesto">声音的基础质感不是从音色库里挑选，而是从视觉对象<em>识别并转化</em>而来：形态、材质、颜色、光源、空间与交互动态，先成为一组可追溯的「声音基因」，再由设计师二次调整。</p>
-    <div class="formula"><span>VISUAL RECOGNITION</span><i>→</i><span>SOUND DNA</span><i>＋</i><span>VOICE RECIPE</span><i>＋</i><span>DESIGNER OFFSET</span></div>
-    <h3>视觉 → 声音的主要对应</h3>
-    <div class="concept-layers">
-      <div><b>形态</b><span>平面按钮 = 利落点击；立体膨胀 = 饱满低频；捏捏乐 = 柔软起音与下滑音高</span></div>
-      <div><b>材质</b><span>透射 → 通透；光泽 / 色散 → 玻璃与钟铃分音；散射 → 温润；粗糙 → 颗粒；弹性 → Q弹</span></div>
-      <div><b>色彩</b><span>明度 → 音高与谱质心；彩度 → 和声扩展；暖色 → 温润低通</span></div>
-      <div><b>光源</b><span>光强 → 光泽分音；光色温 → 温润；方向 → 高光声像</span></div>
-      <div><b>空间</b><span>左右 → 声像；纵深 → 距离、空气吸收与混响；转动 → 立体宽度；速度 → 多普勒与气流</span></div>
-      <div><b>弹簧</b><span>果冻颤动与声音颤音读取同一个弹簧：同频、同阻尼、同相位</span></div>
-    </div>
-    <h3>图像识别 → 声音：三层转化</h3>
-    <p class="small-copy">导入的画面先被判断「它是什么样的视觉」，再决定用什么样的声音去回应。三层同时存在，按识别出的比例混合，而不是二选一。</p>
-    <div class="concept-layers">
-      <div><b>物体层</b><span><em>识别</em>：单一、紧凑、不触边的主体（按钮、光宠、图标）。<em>转化</em>：形 / 材 / 色 / 光 → 一个有身份的音色（Q弹、玻璃、瓷、木琴…），触达即回应。</span></div>
-      <div><b>场景层</b><span><em>识别</em>：铺满画面、边缘复杂的连续画面（风景、天空、肌理）。<em>转化</em>：整帧色域 → 调式与音区；画面肌理 → 风与叶的噪声床；场景感 → 持续音的厚度与远景混响。画面的「颗粒」属于环境，不再被当成物体表面的颗粒。</span></div>
-      <div><b>群体 / 事件层</b><span><em>识别</em>：8 × 4 区域的运动能量、块匹配光流、连通体数量。<em>转化</em>：哪里有动静，声音就在那里出现——声像 = 区域左右，音高 = 区域高低；流向 → 风声声像；流向一致 → 支声齐奏；画面突变 → 磬声标记转场。</span></div>
-    </div>
-    <h3>东方非调性：为连续画面选择的音乐质感</h3>
-    <div class="concept-layers">
-      <div><b>生律</b><span>三分损益（3 : 2 相生）的五声，用音分而非十二平均律；宫 / 商 / 角 / 徵 / 羽五种调式由画面色温与明度选择，不设功能和声，也没有「必须解决」的终止。</span></div>
-      <div><b>腔韵</b><span>琴的「绰」（滑入）与「吟」（迟到的颤音），箫的气息，磬的拍频长尾——音高在一个音的内部流动，对应画面的连续流动。</span></div>
-      <div><b>散板</b><span>节拍退为呼吸般的背景，起音由画面事件驱动，提前或延后都被允许；时间由「动静」组织，而非小节。</span></div>
-      <div><b>留白</b><span>发声有预算：画面静止时声音也安静，只留持续音与风；安静不是缺失，而是状态的一部分。</span></div>
-    </div>
-    <h3>生命感如何在转化中体现</h3>
-    <div class="concept-layers">
-      <div><b>自组织</b><span>群体运动越一致，区域音越趋向齐奏与同一音区；散乱时声音也散开——同步是从画面里长出来的，不是被节拍器规定的。</span></div>
-      <div><b>呼吸</b><span>持续音与风的强弱跟随共享呼吸与画面活动量起伏，环境本身在「吸气、呼气」。</span></div>
-      <div><b>回应</b><span>在导入对象上点击或拖动，会在对应位置产生声音；被引动的鸟群会带出新的区域音。</span></div>
-      <div><b>记忆与变化</b><span>每个区域发声后有冷却，同一处不会机械重复；相似的动势再次出现时，以变化过的音高与装饰音回来。</span></div>
-    </div>
-    <h3>研究，而不是预设答案</h3><p>所有映射都是设计假设。研究模式可逐项一致 / 反向 / 固定 / 关闭 / 解耦，并以共享状态、机械同步、延迟对位、独立生成、无声视觉与纯声音作对照。</p>
-    <div class="references">
-      <a href="https://doi.org/10.3758/s13414-010-0073-7" target="_blank" rel="noopener"><b>Spence · 2011</b><span>跨模态对应：作为实验起点，而非固定音符—色相字典。</span></a>
-      <a href="https://doi.org/10.1177/20416695221092802" target="_blank" rel="noopener"><b>Spence &amp; Di Stefano · 2022</b><span>颜色—声音关系的多条路径与证据分歧。</span></a>
-      <a href="https://doi.org/10.1038/s41467-024-45812-z" target="_blank" rel="noopener"><b>Marjieh et al. · 2024</b><span>音色会重塑协和偏好：音色必须进入和声设计。</span></a>
-      <a href="https://doi.org/10.1177/20416695251315382" target="_blank" rel="noopener"><b>Collins et al. · 2025</b><span>声音效果对简单图形生命感的贡献可能有限，需保留反证。</span></a>
-      <a href="https://doi.org/10.1111/cgf.15114" target="_blank" rel="noopener"><b>Enge et al. · 2024</b><span>声化与可视化的联合设计。</span></a>
-      <a href="https://doi.org/10.1137/0150098" target="_blank" rel="noopener"><b>Mirollo &amp; Strogatz · 1990</b><span>脉冲耦合振荡器同步：萤火同步节拍源。</span></a>
-    </div>
-    <p class="boundary-note">节拍、颜色与音高集合均为原型配置，不是生理或审美常数；本页不推断情绪、健康或人格。</p>
+<aside class="concept-sheet theory" id="conceptSheet" data-open="false" aria-hidden="true" aria-labelledby="conceptTitle">
+  <button class="sheet-scrim" type="button" data-close-concept aria-label="关闭理论图解"></button>
+  <div class="sheet-body glass theory-body">
+    <header class="theory-head"><div><p class="eyebrow">THEORY · 生命感声音 × 声画互动</p><h2 id="conceptTitle">看见的样子，如何成为听见的声音</h2></div>
+      <nav class="theory-tabs" id="theoryTabs" role="tablist" aria-label="理论章节"></nav>
+      <label class="check theory-live"><input type="checkbox" id="theoryLive" checked> 图解显示实时数值</label>
+      <button class="sheet-close icon" type="button" data-close-concept aria-label="关闭理论图解">×</button></header>
+    <div class="theory-content" id="theoryRoot"></div>
   </div>
 </aside>
-
 <dialog id="helpDialog" class="help-dialog glass"><div class="modal-head"><div><p class="eyebrow">QUICK GUIDE</p><h2>从看见，到听见，再到调整。</h2></div><button class="icon" id="helpClose" type="button" aria-label="关闭使用说明">×</button></div>
 <ol class="guide">
   <li><b>开始</b>：点「声音」或「开始聆听」后才创建音频。舞台工具：<kbd>捏</kbd> 按住压下、拖动拉伸，松手回弹；<kbd>移</kbd> 在空间里移动（或 Shift + 拖动）；<kbd>转</kbd> 转动（或 Alt / 右键拖动）；<kbd>光</kbd> 拖动光源；滚轮 / 双指缩放推远拉近。</li>
@@ -335,10 +333,13 @@
   <li><b>声画对照</b>：每一格是一对「视觉量 ⇄ 声音量」，实线为视觉、虚线为声音，r 为最近 12 秒相关。频谱用主体色谱着色，主体周围的光环是实时频谱——两边互相可见。</li>
   <li><b>节拍源</b>：心跳、呼吸九态、二十八脉象、步态、潮汐、萤火双闪、萤火同步、Kuramoto 耦合振荡、振荡器、音乐拍，与《生命感研究室》同源；声音事件落在波形的起音点上。</li>
   <li><b>导入</b>：交互网页 / 算法 .js（兼容研究室 <code>function(api, U)</code>）/ 着色器 .glsl / 图像 / 视频在沙箱中运行。识别分三层：物体感（单一主体）、场景感（连续画面）、群体感（多处运动）。连续画面会自动编配为「氛围持续音 + 风声 + 东方散板 + 区域音」，可在「和声」里关闭自动编配。色彩 JSON 可直接使用《生境光谱场》导出的色谱，「色盘」提供预设色系。</li>
-  <li><b>导出</b>：「录制声音文件」支持 MP4 / M4A（浏览器支持时）、WebM 与无损 WAV；「声画视频」导出 MP4 或 WebM。</li>
-  <li><b>取景与布局</b>：顶部切换全屏 / 手机 / 平板；拖动机身平移，双击复位。所有面板可拖动标题栏移动、双击归位、折叠；↺ 一键全部归位。</li>
+  <li><b>分轨编曲</b>：「深度制作台 → 分轨编曲」。上方乐器轨可从「乐器库」加载音色（东方弹拨 / 吹管 / 拉弦 / 金石打击，及键盘、钟琴、弦乐、合成器、鼓组），双击片段进入「钢琴卷帘」写音符；「✦ 视觉推导编曲」由当前画面一次生成旋律 / 和声 / 低音 / 节奏四轨。下方「视觉推导层」是画面实时生成的九个声层，可混音、静音、独奏，播放时画出电平，与「交互输入」轨按时间对齐。</li>
+  <li><b>音色编辑</b>：选中轨道后在底部「音色编辑」用旋钮调音色——外圈彩弧是「视觉联动」后的实际值；「视觉回馈」让每个音符回到画面成为涟漪与弹动；右侧「音色指纹」是离线渲染的声谱图。打开「⌨ 键盘弹奏」用 A–K 演奏，● 录音。</li>
+  <li><b>导出</b>：「分轨包」按真实播放录制循环区域 / 全曲，打包 24-bit WAV 分轨 + 总混音 + MIDI + 工程 JSON；「录制声音文件」支持 MP4 / M4A / WebM / WAV；「声画视频」导出 MP4 或 WebM。</li>
+  <li><b>版式与面板</b>：顶部「版式」切换 设计 / 编曲 / 对照 / 舞台。拖动标题栏让面板浮动，靠近边缘自动磁吸并显示参考线；拖动停靠面板的内侧边缘伸缩，相邻面板与舞台一起重排；拖回原处出现虚影即可归位。主体总是居中于最大的空白区域。</li>
+  <li><b>取景</b>：顶部切换全屏 / 手机 / 平板；拖动机身平移，双击复位。</li>
 </ol>
-<div class="shortcuts"><span><kbd>Space</kbd> 播放 / 暂停</span><span><kbd>B</kbd> 打拍</span><span><kbd>M</kbd> 静音</span><span><kbd>1–4</kbd> 捏 / 移 / 转 / 光</span><span><kbd>H</kbd> 切换模式</span><span><kbd>Enter</kbd> 触达</span><span><kbd>方向键</kbd> 移动主体</span><span><kbd>Esc</kbd> 关闭</span></div>
+<div class="shortcuts"><span><kbd>Space</kbd> 播放 / 暂停（制作台内 = 编曲走带）</span><span><kbd>A–K</kbd> 键盘弹奏</span><span><kbd>R</kbd> 录音</span><span><kbd>C</kbd> 循环</span><span><kbd>Ctrl Z</kbd> 撤销</span><span><kbd>B</kbd> 打拍</span><span><kbd>M</kbd> 静音</span><span><kbd>1–4</kbd> 捏 / 移 / 转 / 光</span><span><kbd>H</kbd> 切换模式</span><span><kbd>Esc</kbd> 关闭</span></div>
 <p class="note">输出滑块只控制数字增益，请从低音量开始；减少动态模式下保留静态画面与全部操作。</p></dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <noscript><div class="no-script">声音实验室需要启用 JavaScript。</div></noscript>

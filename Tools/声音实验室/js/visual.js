@@ -186,6 +186,8 @@ class OrganismRenderer {
     for (const e of this.ripples) {
       const age = this.engine.time - e.born, x = c.x + (e.x || 0) * r, y = c.y + (e.y || 0) * r, echo = clamp(1 - age / 2.2);
       if (echo <= .02 || e.kind === 'pulse' || e.kind === 'drum') continue;
+      /* 乐器轨音符回到画面：轨道色的涟漪，力度越大越亮 */
+      if (e.kind === 'track') { ctx.strokeStyle = rgba(e.color || pal.accent, echo * (.25 + (e.strength || .5) * .5)); ctx.lineWidth = 1.2 + (e.strength || .5) * 1.4; ctx.beginPath(); ctx.ellipse(x, y, r * (.1 + age * .9), r * (.09 + age * .78), 0, 0, TAU); ctx.stroke(); continue; }
       ctx.strokeStyle = rgba(e.kind === 'recall' ? pal.accent : pal.deep, echo * .16); ctx.lineWidth = .7;
       ctx.beginPath(); ctx.ellipse(x, y, r * (.14 + age * .72), r * (.12 + age * .6), 0, 0, TAU); ctx.stroke();
     }
