@@ -23,7 +23,7 @@ const DEVICES = {
 };
 const WORKSPACES = {
   design: {name: '设计', note: '左视觉 · 右声音 · 中间舞台；制作台在两栏之间', deckVh: .42},
-  arrange: {name: '编曲', note: '分轨编曲铺满底部，舞台在上方居中，两侧面板缩到编曲区之上', deckVh: .58},
+  arrange: {name: '编曲', note: '分轨编曲铺满底部，舞台在上方居中，两侧面板缩到编曲区之上', deckVh: .54},
   compare: {name: '对照', note: '舞台 + 声画对照 + 制作台同时可见：边改边看两者如何互相影响', deckVh: .34},
   stage: {name: '舞台', note: '只留工具条与节拍，面板全部收起，用于体验与录制', deckVh: .42}
 };
