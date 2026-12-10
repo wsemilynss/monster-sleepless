@@ -61,7 +61,7 @@ function deckH() { const ws = store.ws, v = store.deckH[ws]; return clamp(Number
 function syncZones() {
   const B = document.body, set = (k, v) => B.style.setProperty(k, `${Math.round(v)}px`);
   B.dataset.workspace = store.ws;
-  for (const [k, css] of [['lw', '--lw'], ['rw', '--rw'], ['cmp', '--cmp']]) { if (Number.isFinite(store.zones[k])) set(css, store.zones[k]); else B.style.removeProperty(css); }
+  for (const [k, css] of [['lw', '--lw'], ['rw', '--rw'], ['cmp', '--cmp']]) { if (Number.isFinite(store.zones[k])) set(css, k === 'cmp' ? Math.min(store.zones[k], innerHeight * .6) : Math.min(store.zones[k], Math.max(240, innerWidth * .3))); else B.style.removeProperty(css); }
   if (!enabled) return;
   const docked = id => { const p = panels.get(id); return p && !floating(p) && shown(p) && p.el.dataset.collapsed !== 'true' ? p : null; };
   const dockedAny = id => { const p = panels.get(id); return p && !floating(p) && shown(p) ? p : null; };
