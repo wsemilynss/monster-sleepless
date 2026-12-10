@@ -171,7 +171,7 @@ class Arranger {
   /* 编曲区 ⇅ 编辑区 分隔条：拖动伸缩，双击收起 / 展开 */
   bindSplit() {
     const host = $('#moduleArrange'), split = $('#arrSplit');
-    const apply = () => host.style.setProperty('--ed-h', `${this.p.edCollapsed ? 34 : clamp(this.p.edH || 200, 120, 520)}px`);
+    const apply = this.applySplit = () => host.style.setProperty('--ed-h', `${this.p.edCollapsed ? 34 : clamp(this.p.edH || 200, 120, 520)}px`);
     apply();
     split.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId);
@@ -391,6 +391,7 @@ class Arranger {
 
   /* ---------- 编辑区：音色编辑 / 钢琴卷帘 ---------- */
   setEditor(tab) {
+    if (tab === 'roll' && this.editorTab !== 'roll' && this.applySplit && (this.p.edCollapsed || (this.p.edH || 200) < 260)) { this.p.edCollapsed = false; this.p.edH = clamp(($('#moduleArrange').clientHeight || 600) * .5, 200, 340); this.applySplit(); }
     this.editorTab = tab; $$('[data-ed]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.ed === tab)));
     $('#edSmart').hidden = tab !== 'smart'; $('#edRoll').hidden = tab !== 'roll'; $('#rollTools').hidden = tab !== 'roll';
     if (tab === 'roll') requestAnimationFrame(() => this.roll.draw());
@@ -688,7 +689,7 @@ class Arranger {
     mk(bass, '低音', bassNotes, {link: .35, react: .35, vol: .7, send: .1});
     mk(perc, '节奏', hits, {link: .3, react: .55, vol: .6, send: .15});
     this.p.bpm = bpm; this.p.bars = 8; this.p.cycle = {on: true, start: 0, end: beats};
-    this.p.derivation = {at: new Date().toISOString(), material: cfg.material, model, modelName: s.modelName, scale: sc.label, root: sc.root, bpm, scene: cfg.scene, dna: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v.toFixed(3)])), rules: {lead: `材质「${MATERIALS[cfg.material]?.name}」→ 发声模型「${s.modelName}」→ ${INS.BY_ID[lead].name}`, tempo: `律动 ${f.motion.toFixed(2)} · Q弹 ${f.bounce.toFixed(2)} → ${bpm} BPM`, phrase: {breath: '呼吸：两小节一句、句尾留白', growth: '生长：音符逐渐加密', memory: '记忆：后四小节为前四小节的变形召回'}[cfg.scene], gate: `Q弹 → 断奏比例 ${gate.toFixed(2)}`, harmony: eastern ? '东方：空五度持续 + 换色，不设解决' : '调性：I · IV · I · V（两小节一换）'}};
+    this.p.derivation = {at: new Date().toISOString(), material: cfg.material, model, modelName: s.modelName, scale: sc.label, root: sc.root, bpm, scene: cfg.scene, dna: Object.fromEntries(Object.entries(f).map(([k, v]) => [k, +v.toFixed(3)])), rules: {lead: `${cfg.voice !== 'auto' && SL.VOICE_PRESETS?.[cfg.voice] ? `音色配方「${SL.VOICE_PRESETS[cfg.voice].name}」` : `材质「${MATERIALS[cfg.material]?.name}」`} → 发声模型「${s.modelName}」→ ${INS.BY_ID[lead].name}`, tempo: `律动 ${f.motion.toFixed(2)} · Q弹 ${f.bounce.toFixed(2)} → ${bpm} BPM`, phrase: {breath: '呼吸：两小节一句、句尾留白', growth: '生长：音符逐渐加密', memory: '记忆：后四小节为前四小节的变形召回'}[cfg.scene], gate: `Q弹 → 断奏比例 ${gate.toFixed(2)}`, harmony: eastern ? '东方：空五度持续 + 换色，不设解决' : '调性：I · IV · I · V（两小节一换）'}};
     this.p.sel = this.p.tracks.find(t => t.role === '旋律')?.id || this.p.sel; this.selRegion = this.track()?.regions[0]?.id || null;
     this.render(); this.renderLibrary(); this.renderEditor(); this.save();
     if (!initial) this.toast(`视觉推导编曲 · ${INS.BY_ID[lead].name} 旋律 / ${INS.BY_ID[pad].name} 和声 / ${INS.BY_ID[bass].name} 低音 / ${INS.BY_ID[perc].name} · ${bpm} BPM · ${sc.label}`);
