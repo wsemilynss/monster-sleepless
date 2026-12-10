@@ -123,7 +123,8 @@ class Arranger {
     </div>`;
     this.roll = new SL.PianoRoll($('#edRoll'), {
       getRegion: () => this.region(), getTrack: () => this.track(), audition: (m, v) => this.audition(this.track(), m, v),
-      onEdit: commit => { if (commit) this.commit(); this.renderRegion(this.selRegion); }, scaleInfo: () => this.scale(), locate: b => this.locate(b)
+      beforeEdit: () => this.snapshot(),
+      onEdit: commit => { if (commit) this.save(); this.renderRegion(this.selRegion); }, scaleInfo: () => this.scale(), locate: b => this.locate(b)
     });
   }
   bind() {
@@ -190,7 +191,7 @@ class Arranger {
   commit() { this.snapshot(); this.save(); }
   doUndo() { if (!this.undo.length) return; this.redo.push(JSON.stringify(this.p.tracks)); this.p.tracks = sanitize({...this.p, tracks: JSON.parse(this.undo.pop())}).tracks; this.after(); this.toast('已撤销'); }
   doRedo() { if (!this.redo.length) return; this.undo.push(JSON.stringify(this.p.tracks)); this.p.tracks = sanitize({...this.p, tracks: JSON.parse(this.redo.pop())}).tracks; this.after(); this.toast('已重做'); }
-  after() { this.selRegion = null; this.render(); this.renderEditor(); this.applyMix(); this.save(); }
+  after() { if (!this.findRegion(this.selRegion)) this.selRegion = null; this.render(); this.renderEditor(); this.applyMix(); this.save(); }
 
   /* ---------- 查询 ---------- */
   track(id = this.p.sel) { return this.p.tracks.find(t => t.id === id) || null; }
