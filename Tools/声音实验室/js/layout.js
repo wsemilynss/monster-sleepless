@@ -294,8 +294,8 @@ function openDeck(module) {
 function setSnap(on) { store.snap = !!on; const b = $('#snapToggle'); if (b) { b.setAttribute('aria-pressed', String(store.snap)); b.querySelector('b') && (b.querySelector('b').textContent = store.snap ? '开' : '关'); } }
 
 /* ---------- 舞台自由区：所有可见面板之外的最大空白矩形（偏好接近方形） ---------- */
-function freeRect(canvas, ignoreDevice = false) {
-  const cr = canvas.getBoundingClientRect();
+function freeRect(canvas, ignoreDevice = false, relaxed = false) {
+  const cr = canvas.getBoundingClientRect(), minW = relaxed ? 60 : 160, minH = relaxed ? 50 : 140;
   if (!ignoreDevice && document.body.dataset.device !== 'full' && !narrow()) return {x: 0, y: 0, w: cr.width, h: cr.height};
   const top = cr.top + (narrow() ? 64 : cssNum('--top', 72) - 4), bounds = {l: cr.left + 4, t: top, r: cr.right - 4, b: cr.bottom - 4};
   const rects = [];
@@ -307,14 +307,14 @@ function freeRect(canvas, ignoreDevice = false) {
   const xs = [...new Set([bounds.l, bounds.r, ...rects.flatMap(r => [r.l, r.r])].map(x => clamp(x, bounds.l, bounds.r)))].sort((a, b) => a - b);
   let best = null;
   for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) {
-    const x0 = xs[i], x1 = xs[j], w = x1 - x0; if (w < 160) continue;
+    const x0 = xs[i], x1 = xs[j], w = x1 - x0; if (w < minW) continue;
     const blocks = rects.filter(r => r.l < x1 && r.r > x0).map(r => [r.t, r.b]).sort((a, b) => a[0] - b[0]);
     let y = bounds.t;
-    const consider = (y0, y1) => { const h = y1 - y0; if (h < 140) return; const score = Math.min(w, h * 1.5) ** 1.4 * Math.sqrt(w * h) ** .6; if (!best || score > best.score) best = {x: x0, y: y0, w, h, score}; };
+    const consider = (y0, y1) => { const h = y1 - y0; if (h < minH) return; const score = Math.min(w, h * 1.5) ** 1.4 * Math.sqrt(w * h) ** .6; if (!best || score > best.score) best = {x: x0, y: y0, w, h, score}; };
     for (const [t, b] of blocks) { if (t > y) consider(y, Math.min(t, bounds.b)); y = Math.max(y, b); if (y >= bounds.b) break; }
     if (y < bounds.b) consider(y, bounds.b);
   }
-  if (!best) return {x: 0, y: 40, w: cr.width, h: cr.height - 40};
+  if (!best) return relaxed ? {x: 0, y: 40, w: cr.width, h: cr.height - 40} : freeRect(canvas, ignoreDevice, true);
   return {x: best.x - cr.left, y: best.y - cr.top, w: best.w, h: best.h};
 }
 
@@ -416,8 +416,17 @@ function init(opts = {}) {
   new MutationObserver(muts => { for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) enhanceRanges(n); }).observe(document.body, {childList: true, subtree: true});
   let frame = 0; const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (!busy) refresh(); }); };
   addEventListener('resize', later);
-  /* 视图 / 制作台 / 录制面板开关会改变停靠堆叠：随之重排 */
-  new MutationObserver(() => { syncZones(); onChange(); }).observe(document.body, {attributes: true, attributeFilter: ['data-view', 'data-deck', 'data-object']});
+  /* 视图 / 制作台 / 录制面板开关会改变停靠堆叠：随之重排。
+     设计版式下打开制作台时，停靠的声画对照自动收起为标题栏（关闭制作台后恢复），给舞台留出空间 */
+  let deckWas = document.body.dataset.deck;
+  new MutationObserver(() => {
+    const deck = document.body.dataset.deck, cmp = panels.get('compare');
+    if (deck !== deckWas && cmp && !store.panels.compare && store.ws === 'design') {
+      if (deck === 'open' && cmp.el.dataset.collapsed !== 'true') { cmp.el.dataset.collapsed = 'true'; cmp.auto = true; }
+      else if (deck !== 'open' && cmp.auto) { cmp.el.dataset.collapsed = 'false'; cmp.auto = false; }
+    }
+    deckWas = deck; syncZones(); onChange();
+  }).observe(document.body, {attributes: true, attributeFilter: ['data-view', 'data-deck', 'data-object']});
   if (window.ResizeObserver) { const ro = new ResizeObserver(() => { if (!busy) { syncZones(); onChange(); } }); for (const p of panels.values()) ro.observe(p.el); }
   for (const p of order) place(p);
   order.forEach((x, i) => { x.el.style.zIndex = String(30 + i); });
