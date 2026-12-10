@@ -70,7 +70,7 @@ function syncZones() {
   const right = dockedAny('sound') || dockedAny('research') ? M + (B.style.getPropertyValue('--rw') ? parseFloat(B.style.getPropertyValue('--rw')) : rw) + G : M;
   const life = dockedAny('lifebar'), lifeH = life ? life.el.offsetHeight : 0, deck = dockedAny('deck'), dh = deckH();
   let colL = M, colR = M, base = M;
-  if (store.ws === 'arrange' && deck) {
+  if ((store.ws === 'arrange' || innerWidth < 1200) && deck) {
     set('--deck-l', M); set('--deck-r', M); set('--deck-b', M);
     colL = colR = M + dh + G;
     set('--life-l', left); set('--life-r', right); set('--life-b', colL);
