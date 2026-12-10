@@ -171,7 +171,7 @@ class Arranger {
   /* 编曲区 ⇅ 编辑区 分隔条：拖动伸缩，双击收起 / 展开 */
   bindSplit() {
     const host = $('#moduleArrange'), split = $('#arrSplit');
-    const apply = this.applySplit = () => host.style.setProperty('--ed-h', `${this.p.edCollapsed ? 34 : clamp(this.p.edH || 200, 120, 520)}px`);
+    const apply = this.applySplit = () => { if (this.p.edCollapsed) host.style.setProperty('--ed-h', '34px'); else if (this.p.edH) host.style.setProperty('--ed-h', `${clamp(this.p.edH, 120, 520)}px`); else host.style.removeProperty('--ed-h'); };
     apply();
     split.addEventListener('pointerdown', e => {
       if (e.button !== 0) return; e.preventDefault(); split.setPointerCapture(e.pointerId);
